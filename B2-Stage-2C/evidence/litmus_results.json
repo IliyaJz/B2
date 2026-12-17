@@ -1,0 +1,472 @@
+{
+  "tool": "rc11_checker.py",
+  "python_version": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "platform": "Linux-6.18.54.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "memory_model": "litmus/cpp20_rc11.cat",
+  "validation_passed": true,
+  "b2_all_passed": true,
+  "validation_results": [
+    {
+      "name": "VAL-01-MP-rlx",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "Message Passing with relaxed flag: r_flag=1 \u2227 r_data=0 must be ALLOWED",
+      "bad_description": "T1 reads y=1 (T0_wy) and stale x=0 (init_x)",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 4,
+      "bad_executions": 1,
+      "witness": {
+        "rf": {
+          "T1_rx": "init_x",
+          "T1_ry": "T0_wy"
+        },
+        "mo": {
+          "x": [
+            "init_x",
+            "T0_wx"
+          ],
+          "y": [
+            "init_y",
+            "T0_wy"
+          ]
+        },
+        "sc_order": [],
+        "data_races": []
+      }
+    },
+    {
+      "name": "VAL-02-MP-rel-acq",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "Message Passing with release/acquire flag: r_flag=1 \u2227 r_data=0 must be FORBIDDEN",
+      "bad_description": "T1 reads y=1 (T0_wy) and stale x=0 (init_x)",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "VAL-03-MP-fences",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "Message Passing with fence(rel)/fence(acq): r_flag=1 \u2227 r_data=0 must be FORBIDDEN",
+      "bad_description": "T1 reads y=1 (T0_wy) and stale x=0 (init_x)",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "VAL-04-SB-rlx",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "Store Buffering with relaxed ops: r0=0 \u2227 r1=0 must be ALLOWED",
+      "bad_description": "Both threads read 0 (store-buffering reordering)",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 4,
+      "bad_executions": 1,
+      "witness": {
+        "rf": {
+          "T0_ry": "init_y",
+          "T1_rx": "init_x"
+        },
+        "mo": {
+          "x": [
+            "init_x",
+            "T0_wx"
+          ],
+          "y": [
+            "init_y",
+            "T1_wy"
+          ]
+        },
+        "sc_order": [],
+        "data_races": []
+      }
+    },
+    {
+      "name": "VAL-05-SB-sc-fences",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "Store Buffering with SC fences: r0=0 \u2227 r1=0 must be FORBIDDEN",
+      "bad_description": "Both threads read 0 despite SC fences",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "VAL-06-IRIW-sc",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "IRIW with SC ops: T2 sees x=1,y=0 \u2227 T3 sees y=1,x=0 must be FORBIDDEN",
+      "bad_description": "IRIW non-multi-copy-atomic outcome under SC",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 16,
+      "consistent_executions": 15,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "VAL-07-CoRR",
+      "category": "validation",
+      "section": "C++20 Validation",
+      "description": "Read-Read Coherence (CoRR) on relaxed loads: r1=1 \u2227 r2=0 must be FORBIDDEN",
+      "bad_description": "T1 reads new write then old write (CoRR violation)",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    }
+  ],
+  "b2_results": [
+    {
+      "name": "B2-01-two-fence-scan-safe",
+      "category": "b2_safe",
+      "section": "\u00a77.1 & \u00a77.2",
+      "description": "Two-fence scan (G, relaxed A[t], J): reader copy -> A[t]=NONE(SC) -> writer rlx sample -> J -> payload overwrite is DRF",
+      "bad_description": "Data race between R_copy and W_ow after W_samp reads R_unpin with fence J",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-02-two-fence-scan-no-J-mutant",
+      "category": "b2_negative_control",
+      "section": "\u00a77.1 Negative Control",
+      "description": "Mutant omitting acquiring fence J after relaxed A[t] scan: copy-to-overwrite data race is ALLOWED",
+      "bad_description": "Data race between R_copy and W_ow when fence J is omitted",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 4,
+      "bad_executions": 2,
+      "witness": {
+        "rf": {
+          "R_copy": "init_pay",
+          "W_samp": "R_unpin"
+        },
+        "mo": {
+          "A0": [
+            "init_A",
+            "R_unpin"
+          ],
+          "pay": [
+            "init_pay",
+            "W_ow"
+          ]
+        },
+        "sc_order": [
+          "init_A",
+          "R_unpin",
+          "W_fG"
+        ],
+        "data_races": [
+          [
+            "R_copy",
+            "W_ow"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "B2-03-filtered-predecessor-safe",
+      "category": "b2_safe",
+      "section": "\u00a77.1",
+      "description": "Post-validation relaxed D[0] filter + fence G: if offer o is unsettled (latest mo on D[0]), filter cannot read older FREE",
+      "bad_description": "B validates A_cas yet relaxed preflight misses A_offer and reads stale init_D",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-04-filtered-predecessor-early-placement-mutant",
+      "category": "b2_negative_control",
+      "section": "\u00a77.1 Negative Control",
+      "description": "Mutant placing relaxed D[0] filter BEFORE root validation: B misses unsettled offer and reads stale FREE (ALLOWED)",
+      "bad_description": "Early filter before validation misses A_offer even though B validates A_cas",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 4,
+      "bad_executions": 1,
+      "witness": {
+        "rf": {
+          "B_filt": "init_D",
+          "B_val": "A_cas"
+        },
+        "mo": {
+          "D0": [
+            "init_D",
+            "A_offer"
+          ],
+          "root": [
+            "init_root",
+            "A_cas"
+          ]
+        },
+        "sc_order": [
+          "init_D",
+          "init_root",
+          "A_offer",
+          "A_cas",
+          "B_val",
+          "B_fG"
+        ],
+        "data_races": []
+      }
+    },
+    {
+      "name": "B2-05a-stale-busy-control-double-rlx",
+      "category": "b2_negative_control",
+      "section": "\u00a77.3 Stale-BUSY Control",
+      "description": "Double-relaxed filter + candidate probe: B validates root=j yet reads stale BUSY on repeated passes after A stores FREE(x) (ALLOWED)",
+      "bad_description": "B reads stale BUSY across repeated retries even after A_free precedes B_val2 in SC order",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 648,
+      "consistent_executions": 32,
+      "bad_executions": 1,
+      "witness": {
+        "rf": {
+          "B_filt1": "A_busy",
+          "B_filt2": "A_busy",
+          "B_probe1": "A_busy",
+          "B_probe2": "A_busy",
+          "B_val1": "A_cas",
+          "B_val2": "A_cas"
+        },
+        "mo": {
+          "D0": [
+            "init_D",
+            "A_busy",
+            "A_free"
+          ],
+          "root": [
+            "init_root",
+            "A_cas"
+          ]
+        },
+        "sc_order": [
+          "init_D",
+          "init_root",
+          "A_busy",
+          "A_cas",
+          "A_free",
+          "B_val1",
+          "B_val2"
+        ],
+        "data_races": []
+      }
+    },
+    {
+      "name": "B2-05b-sc-probe-breaks-stale-busy",
+      "category": "b2_safe",
+      "section": "\u00a77.3 SC-Probe Progress",
+      "description": "Restoring SC candidate probe: once A_free precedes B_probe1 in SC order, B_probe1 and subsequent B_filt2 cannot read stale BUSY",
+      "bad_description": "SC candidate probe or following relaxed filter reads stale BUSY after A_free <_S B_probe1",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 108,
+      "consistent_executions": 14,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-06a-stale-helper-safe",
+      "category": "b2_safe",
+      "section": "\u00a75 & \u00a77.1 Stale Helper",
+      "description": "Delayed stale helper reads old OFFER(t, l1=1), issuer settles and posts new OFFER(t, l2=2): stale helper CAS attempt at/after I_off2 cannot observe l1=1",
+      "bad_description": "Stale helper CAS attempt after I_off2 still observes l1=1 (matching stale label)",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 96,
+      "consistent_executions": 10,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-06b-stale-helper-label-reuse-mutant",
+      "category": "b2_negative_control",
+      "section": "\u00a75 Stale Helper Mutant",
+      "description": "Mutant reusing label l1=1 for second offer: delayed stale helper CAS expecting 1 wrongly settles second offer I_off2 (ALLOWED)",
+      "bad_description": "Stale helper ABA-matches I_off2 when label 1 is reused",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 480,
+      "consistent_executions": 4,
+      "bad_executions": 1,
+      "witness": {
+        "rf": {
+          "H_cas": "I_off2",
+          "H_read": "I_off1",
+          "I_settle": "I_off1"
+        },
+        "mo": {
+          "D0": [
+            "init_D",
+            "I_off1",
+            "I_settle",
+            "I_off2",
+            "H_cas"
+          ]
+        },
+        "sc_order": [
+          "init_D",
+          "I_off1",
+          "H_read",
+          "I_settle",
+          "I_off2",
+          "H_cas"
+        ],
+        "data_races": []
+      }
+    },
+    {
+      "name": "B2-07-cross-root-ownership-transfer",
+      "category": "b2_safe",
+      "section": "\u00a77.2 Cross-Root Transfer",
+      "description": "Writer on root q0 initializes payload, publishes q0, later displaced to D0=FREE(x); writer on root q1 claims D0=FREE(x) and overwrites payload -> DRF",
+      "bad_description": "Data race between root0 writer A_init and root1 writer B_ow across FREE(x) transfer",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 8,
+      "consistent_executions": 1,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-08a-cancel-to-overwrite-safe",
+      "category": "b2_safe",
+      "section": "\u00a77.2 Cancel-to-Overwrite",
+      "description": "Owner copies payload then publishes PREP(SC); 3rd-party canceller runs SC RMW PREP->CANCELED; writer samples CANCELED(rlx) + fence J -> overwrite is DRF",
+      "bad_description": "Data race between O_copy and W_ow across third-party SC cancellation RMW",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 12,
+      "consistent_executions": 4,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-08b-relaxed-cancellation-rmw",
+      "category": "b2_safe",
+      "section": "Cancellation and reuse",
+      "description": "The relaxed RMW preserves synchronization from O_prep to fence J.",
+      "bad_description": "Data race between O_copy and W_ow when cancellation RMW is relaxed",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 12,
+      "consistent_executions": 4,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-09a-appendixA-combined-safe",
+      "category": "appendix_a",
+      "section": "Combined pass.2",
+      "description": "Combined search+preflight: B validates root=1, claims D0=FREE via SC CAS, runs relaxed suffix hint on D1 before fence G -> cannot miss unsettled offer on D1",
+      "bad_description": "Combined pass suffix relaxed hint misses unsettled offer on D1 after validating A_cas",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 4,
+      "consistent_executions": 3,
+      "bad_executions": 0,
+      "witness": null
+    },
+    {
+      "name": "B2-09b-appendixA-no-G-mutant",
+      "category": "appendix_a",
+      "section": "Combined pass.2 Negative Control",
+      "description": "Combined pass mutant omitting fence G after suffix relaxed hint when offer settles to FREE(2) after displacement c: relaxed hint reading later FREE(2) is NOT forced before c (ALLOWED)",
+      "bad_description": "Without fence G, relaxed suffix hint can read A_settle while B_disp <_S A_settle remains SC-permissible!",
+      "expected_bad_allowed": true,
+      "observed_bad_allowed": true,
+      "passed": true,
+      "candidates_checked": 36,
+      "consistent_executions": 5,
+      "bad_executions": 1,
+      "witness": {
+        "rf": {
+          "B_disp": "A_cas",
+          "B_hint1": "A_settle",
+          "B_val": "A_cas"
+        },
+        "mo": {
+          "D1": [
+            "init_D1",
+            "A_off1",
+            "A_settle"
+          ],
+          "root": [
+            "init_root",
+            "A_cas",
+            "B_disp"
+          ]
+        },
+        "sc_order": [
+          "init_D1",
+          "init_root",
+          "A_off1",
+          "A_cas",
+          "A_settle",
+          "B_val",
+          "B_disp"
+        ],
+        "data_races": []
+      }
+    },
+    {
+      "name": "B2-09c-appendixA-with-G-forces-order",
+      "category": "appendix_a",
+      "section": "Combined pass.2",
+      "description": "Combined pass with fence G restored after suffix relaxed hint: if hint reads A_settle, op-to-fence forces A_settle <_S G <_S B_disp",
+      "bad_description": "With fence G, A_settle <_S B_disp is NOT forced when hint reads A_settle",
+      "expected_bad_allowed": false,
+      "observed_bad_allowed": false,
+      "passed": true,
+      "candidates_checked": 36,
+      "consistent_executions": 5,
+      "bad_executions": 0,
+      "witness": null
+    }
+  ]
+}

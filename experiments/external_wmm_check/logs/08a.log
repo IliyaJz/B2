@@ -1,0 +1,9 @@
+GenMC v0.12.0 (LLVM 14.0.0)
+Copyright (C) 2024 MPI-SWS. All rights reserved.
+
+*** Compilation complete.
+*** Transformation complete.
+*** Verification complete.
+No errors were detected.
+Number of complete executions explored: 5
+Total wall-clock time: 0.02s

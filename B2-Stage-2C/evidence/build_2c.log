@@ -1,0 +1,13 @@
+=== Toolchain Check ===
+Lean (version 4.15.0, x86_64-unknown-linux-gnu, commit 11651562caae, Release)
+Lake version 5.0.0-1165156 (Lean version 4.15.0)
+Python 3.10.12
+
+=== Lean 4 Stage 2C Clean Build (lake clean && lake build) ===
+✔ [2/5] Built WeakMemory.Model
+✔ [3/5] Built WeakMemory.Projection
+✔ [4/5] Built WeakMemory
+Build completed successfully.
+
+=== Lean 4 Stage 2C Axiom Audit (WeakMemory/AxiomAudit.lean) ===
+PASS: Checked 14 Lean dependency reports.

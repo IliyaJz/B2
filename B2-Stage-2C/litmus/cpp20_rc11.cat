@@ -1,0 +1,33 @@
+(*
+ * B2 Stage 2C — Selected constraints used by rc11_checker.py. Documentation only.
+ * Reference: ISO/IEC 14882:2020 [atomics.order], [atomics.fences], [intro.races]
+ *            Lahav et al., PLDI 2017 (RC11)
+ *
+ * Relations:
+ *   sb  : sequenced-before (intra-thread program order)
+ *   rf  : reads-from (write -> read at same location, matching value)
+ *   mo  : modification order (strict total order on writes per location)
+ *   rb  : reads-before / from-reads = rf^-1 ; mo
+ *   rsrf: (mo_immediate ; [RMW])* ; rf
+ *   sw  : synchronizes-with
+ *         = ([Rel]; rsrf; [Acq])
+ *         | ([Rel]; rsrf; sb; [F & Acq])
+ *         | ([F & Rel]; sb; rsrf; [Acq])
+ *         | ([F & Rel]; sb; rsrf; sb; [F & Acq])
+ *   hb  : happens-before = (sb | sw)+
+ *   S   : strict total order on all SC events and SC fences
+ *
+ * Axioms checked exhaustively by rc11_checker.py:
+ *   1. Irreflexive(hb)                                        [HB Acyclicity]
+ *   2. Irreflexive(hb ; (rf | mo | rb | (rf^-1 ; mo ; rf)))                       [Coherence: CoWR, CoWW, CoRW, CoRR]
+ *   3. Total strict order S on SC events respecting:
+ *      (a) [SC]; (hb | mo | rb); [SC] ⊆ S                     [SC-HB, SC-MO, SC-RB]
+ *      (b) [SC & W]; rf; sb; [F & SC] ⊆ S                     [C++20 Op-to-Fence]
+ *      (c) [F & SC]; sb; rb; [SC & W] ⊆ S                     [C++20 Fence-to-Op]
+ *      (d) [F & SC]; sb; rf; sb; [F & SC] ⊆ S                 [Fence-RF-Fence]
+ *      (e) [F & SC]; sb; mo; sb; [F & SC] ⊆ S                 [Fence-MO-Fence]
+ *      (f) [F & SC]; sb; rb; sb; [F & SC] ⊆ S                 [Fence-RB-Fence]
+ *   4. Data-Race Freedom (DRF) check on ordinary (NA) payload accesses:
+ *      Two NA accesses to the same location (at least one a write) are racing iff
+ *      neither (e1, e2) ∈ hb nor (e2, e1) ∈ hb.
+ *)

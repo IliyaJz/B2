@@ -1,0 +1,14 @@
+'B2.WeakMemory.two_fence_scan_bounds' does not depend on any axioms
+'B2.WeakMemory.two_fence_cut_consistent' does not depend on any axioms
+'B2.WeakMemory.filtered_predecessor_settled' does not depend on any axioms
+'B2.WeakMemory.init_to_copy_hb' does not depend on any axioms
+'B2.WeakMemory.writer_to_writer_cross_root_hb' does not depend on any axioms
+'B2.WeakMemory.writer_chain_hb' does not depend on any axioms
+'B2.WeakMemory.copy_to_overwrite_hb' does not depend on any axioms
+'B2.WeakMemory.cancel_to_overwrite_hb' does not depend on any axioms
+'B2.WeakMemory.stable_record_fence_cutoff' does not depend on any axioms
+'B2.WeakMemory.sc_probe_breaks_stale_offer' does not depend on any axioms
+'B2.WeakMemory.stale_busy_counterexample_consistent' depends on axioms: [propext, Classical.choice, Quot.sound]
+'B2.WeakMemory.appendixA_combined_safety' does not depend on any axioms
+'B2.WeakMemory.appendixA_obs_count' depends on axioms: [propext, Classical.choice, Quot.sound]
+'B2.WeakMemory.seqlock_no_old_validation' does not depend on any axioms

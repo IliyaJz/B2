@@ -1,0 +1,21 @@
+=== B2 Stage 2D: Atomic Word Packing & Memory Budget Verification ===
+sizeof(std::atomic<uint64_t>) = 8 bytes
+is_always_lock_free(uint64_t) = true
+Round-trip 64-bit word packing checks: PASS
+
+capacity deductions (R=2,f=6,T=2): 9, 10, 11, 12 — PASS
+
+Memory Budget Comparison (R=2, f=6, T=1, d=0 vs retention, P=8):
+Variant               PayloadB  M     MetaWords PayloadTot  MetaTot   PrivTot     GrandTotal  
+retention             64        15    31        960         248       2048        3256        
+compact_offer         64        9     57        576         456       2048        3080        
+combined_appendix_a   64        9     57        576         456       2048        3080        
+retention             256       15    31        3840        248       5120        9208        
+compact_offer         256       9     57        2304        456       5120        7880        
+combined_appendix_a   256       9     57        2304        456       5120        7880        
+retention             1024      15    31        15360       248       17408       33016       
+compact_offer         1024      9     57        9216        456       17408       27080       
+combined_appendix_a   1024      9     57        9216        456       17408       27080       
+retention             4096      15    31        61440       248       66560       128248      
+compact_offer         4096      9     57        36864       456       66560       103880      
+combined_appendix_a   4096      9     57        36864       456       66560       103880      

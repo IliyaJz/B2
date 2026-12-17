@@ -1,0 +1,12 @@
++ set -eu
+++ mktemp -d
++ dir=/tmp/tmp.krcWuKSST9
++ trap 'rm -rf "$dir"' EXIT
++ sed 's/mb.M = compute_capacity(cfg.variant,/mb.M = compute_capacity(Variant::Retention,/' ../B2-Stage-2D/cpp/b2_protocol.hpp
++ sed '/^  if(sizeof(Comparison)==4){/,$d' paired.cpp
++ echo '  run({5,2,1,0,1048576,0,0,18,128});}'
++ g++ -std=c++20 -pthread -O3 -march=native -I/tmp/tmp.krcWuKSST9 -I. /tmp/tmp.krcWuKSST9/equal.cpp -o /tmp/tmp.krcWuKSST9/equal
++ /tmp/tmp.krcWuKSST9/equal
++ sed 's/(64,32)/("equal",)/;s|results/cpu{width}.csv|results/equal.csv|;s|results/summary.csv|results/equal_summary.csv|' summarize_paired.py
++ python3
++ rm -rf /tmp/tmp.krcWuKSST9

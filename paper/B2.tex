@@ -1,0 +1,876 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.9in]{geometry}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\usepackage{array,etoolbox}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,booktabs,cite,microtype,xcolor,listings}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks,pdfauthor={Iliya Jafarizadeh},pdftitle={What Does a Paused Writer Cost? Exact Space Bounds for Direct CAS Publication}]{hyperref}
+
+% Theorem environments
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\newtheorem{lemma}{Lemma}
+\newtheorem{claim}{Claim}
+
+% Notation macros
+\newcommand{\st}[1]{\text{\normalfont\scshape\MakeLowercase{#1}}}
+\newcommand{\cas}{\mathop{\mathrm{CAS}}}
+\newcommand{\floor}[1]{\left\lfloor #1\right\rfloor}
+\newcommand{\sco}{<_{\mathcal S}}
+\newcommand{\hb}{\mathrel{\smash{\stackrel{\mathrm{hb}}{\longrightarrow}}}}
+\newcommand{\sbef}{\mathrel{\smash{\stackrel{\mathrm{sb}}{\longrightarrow}}}}
+\newcommand{\sw}{\mathrel{\smash{\stackrel{\mathrm{sw}}{\longrightarrow}}}}
+
+% Numbered structured algorithm environment
+\newcounter{algorithm}
+\newcounter{algline}
+\newenvironment{clrsalg}[2]{%
+  \refstepcounter{algorithm}\label{#1}%
+  \setcounter{algline}{0}%
+  \par\medskip\noindent\rule{\linewidth}{0.8pt}\vspace{-2pt}\par\noindent
+  {\normalsize\textbf{Algorithm~\thealgorithm:} #2}\vspace{-4pt}\par\noindent\rule{\linewidth}{0.4pt}\par\small
+  \begin{tabbing}
+  \hspace{2.2em}\=\hspace{1.4em}\=\hspace{1.4em}\=\hspace{1.4em}\=\hspace{1.4em}\=\kill
+}{%
+  \end{tabbing}\vspace{-6pt}\noindent\rule{\linewidth}{0.8pt}\par\medskip
+}
+\newcommand{\lnn}{\stepcounter{algline}\makebox[1.35em][r]{\scriptsize\color{black!60}\thealgline}\>}
+\newcommand{\kw}[1]{\textbf{#1}}
+\newcommand{\proc}[1]{\textup{\textsc{#1}}}
+\newcommand{\cmt}[1]{\quad{\footnotesize\color{black!72}$\triangleright$~\textit{#1}}}
+
+% Listings style for Lean 4 snippets
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{black!30},
+  backgroundcolor=\color{black!3},
+  xleftmargin=6pt,
+  xrightmargin=6pt,
+  breaklines=true
+}
+
+\title{\bfseries What Does a Paused Writer Cost?\\Exact Space Bounds for Direct CAS Publication}
+\author{Iliya Jafarizadeh\\
+\small School of Engineering Science, College of Engineering, University of Tehran, Tehran, Iran\\
+\small \href{mailto:iliya.jafarizadeh@ut.ac.ir}{iliya.jafarizadeh@ut.ac.ir}}
+\date{}
+
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
+\AtBeginEnvironment{table}{\setlength{\belowcaptionskip}{5pt}\renewcommand{\arraystretch}{1.09}}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A writer paused immediately before a compare-and-swap (CAS) can both tie up a prepared buffer and block reuse of the comparison identity it expects. We determine whether an adaptive allocator can always collapse these two losses onto the same buffer in fixed pools with $R$ roots, at most $f$ stopped calls, $T$ comparison identities per slot per root, and $d$ clients entitled to retain their targets. When validated reads complete irrevocably, only the issuer publishes, and successful CAS requires an uninterrupted source history, the exact minimum pool size under sequential consistency and system-wide progress is $R+f+1+\floor{\min(d,f)/T}$ payload slots. Our lower bound uses temporary reader pins to force reserved targets and exhausted identities onto disjoint slot sets, while a matching issuer-only protocol recovers unpublishable targets without helper-executed root CAS or livelock-inducing cancellation. We also analyze contract relaxations and randomization, partially mechanize the proofs in Lean~4, and check bounded weak-memory executions with GenMC. Paired CPU and GPU benchmarks measure the throughput cost of early release. In our layout, its memory savings depend on the number of slots saved and the metadata cost per client.
+\end{abstract}
+
+\noindent\textbf{Keywords}\quad Concurrent algorithms, compare-and-swap, ABA prevention, space lower bounds, multiword publication, formal verification.
+
+\section{Introduction}
+A single atomic word can name the current version of a large record. A reader protects the named buffer, validates the word and copies the record. A writer builds a replacement out of place and compares the word with its validated source. With a fixed pool, how much space must the system reserve for a writer stopped one instruction before publication?
+
+Consider three slots $x,y,z$ and one root. A writer validates $x$, prepares $y$ and pauses with $\cas(x,y)$ as its next instruction. Another writer publishes $z$. With only a slot index in the root, restoring $x$ would let the delayed CAS succeed on obsolete input, even if the new bytes differ from the old ones. With $z$ live and $x$ forbidden, the next writer needs $y$. Reusing $y$ requires knowing that the outstanding CAS cannot publish it. Keeping $y$ private instead requires a fourth slot.
+
+\paragraph{Contributions.}
+This paper is primarily a theoretical study of exact payload-slot complexity under direct-CAS publication. We characterize the exact minimum pool size for any subset of $d$ callers entitled to retain their prepared targets. On the lower-bound side, an adaptive two-phase schedule uses temporary reader pins to separate unavailable targets from exhausted comparison identities, preventing any allocator from double-counting the two obligations (summarized in Section~\ref{lower} and proved in full in Appendix~\ref{app:lower}). On the upper-bound side, a matching issuer-only directory protocol accounts for displaced sources even when an issuer stops immediately after a successful CAS, and its progress proof separates passive settlement from livelock-inducing cancellation. We further derive capacity bounds under three contract relaxations and analyze randomized tag and slot choices. Finally, we provide a Lean~4 partial mechanization, bounded GenMC RC11 checks, and paired CPU and GPU measurements to test specific protocol properties and quantify the costs of early target release.
+
+\paragraph{When is a tag scarce?}
+If the worst case is $f$ stops, $\lceil\log_2(f+1)\rceil$ freely selectable tag bits suffice for full retention at baseline capacity. A 16-bit tag already suffices for $f<65{,}536$. Boost.Lockfree documents the example of packing a tag beside a 48-bit address on suitable platforms~\cite{boost}. A 32-bit CAS~\cite{nvidia_cuda} with 30 committed index or control bits leaves two freely selectable bits. Control states count too if they provide additional usable identities. The narrow field matters only if the layout is constrained. A seven-slot arena needs just three index bits, so our packed measurements impose scarcity by design. Before paying for helpers, first ask whether a wider tag fits in the existing comparison word.
+
+\subsection{Relation to prior work}
+Our problem connects exact-buffer asynchronous communication, multiword LL/SC and ABA space lower bounds, safe memory reclamation (SMR), and relaxed-memory verification (Table~\ref{relwork}).
+
+\paragraph{Large registers, asynchronous communication, and visible readers.}
+Peterson~\cite{peterson} initiated exact-buffer concurrent reading while writing, Simpson~\cite{simpson90} introduced the four-slot fully asynchronous communication mechanism, and Chen and Burns~\cite{chen97} established a three-slot real-time reader--writer protocol.
+In all three single-writer mechanisms, the writer never competes with another writer on a shared root and never stalls before a CAS on a stale comparison identity, so ABA tag exhaustion cannot arise.
+Berger, Keidar and Spiegelman~\cite{berger} derive storage lower bounds when reads must collect multiple blocks, and Wei and Yavari~\cite{weiyavari26} give asymptotically tight space bounds for simulating a large single-writer register from smaller single-writer registers, emphasizing visible versus invisible readers.
+A reader in our construction writes a visible pin, but the contract goes further: once validated, a reader can finish copying its immutable slot across arbitrarily many subsequent updates.
+The lower bound relies on this irrevocable entitlement independently of how announcements are encoded.
+
+\paragraph{Which comparison must succeed? Multiword CAS, LL/SC, and ABA prevention.}
+Big Atomics~\cite{bigatomics} implements linearizable load, store, and CAS on multiword values: after $v\to v'\to v$, a value-based CAS comparing $v$ may succeed.
+Our transform must retry if its validation preceded any intervening publication, even when its output bytes match---a history-freshness constraint stronger than linearizability~\cite{herlihy90}.
+Load-linked/store-conditional (LL/SC) is closer in semantics.
+Moir~\cite{moir97} studied practical bounded-tag LL/SC constructions from CAS; Jayanti and Petrovic~\cite{jayanti} achieved $O(nw)$ space for a $w$-word wait-free LL/SC object shared by $n$ processes; Blelloch and Wei~\cite{wei} gave constant-time, space-efficient LL/SC and atomic copy using pointer-width CAS with indirection; Naderi-Semiromi and Woelfel~\cite{naderi24} constructed strongly linearizable LL/SC from CAS; and Bencivenga, Habashi and Woelfel~\cite{bhw26} obtained $O(m+kn)$ space for $m$ objects and $k$ outstanding links using randomization, fetch-and-add, and a weak adaptive adversary.
+Unlike indirection-based LL/SC, our direct-CAS contract forbids mutable indirection and helper-executed root updates, isolating the exact payload-slot cost of direct publication.
+
+\paragraph{Conditional synchronization lower bounds and bounded writable objects.}
+Fich, Hendler and Shavit~\cite{fich04} proved inherent space lower bounds for conditional synchronization primitives.
+Aghazadeh, Golab and Woelfel~\cite{agw14} showed how to make bounded base objects writable, and Aghazadeh and Woelfel~\cite{aba} proved time--space tradeoffs for ABA prevention and detection from bounded base objects.
+Those lower bounds charge auxiliary base registers or CAS words.
+Here control metadata can grow independently of the payload pool: even unlimited control storage cannot alter the fixed operands of a direct CAS poised to execute.
+Our theorem counts \emph{whole immutable payload slots} lost when a paused issuer can both reserve a target and exclude one source identity.
+The randomization analysis in Section~\ref{relax} applies to these same physical obligations under zero-error safety.
+
+\paragraph{Safe memory reclamation, epoch/era schemes, and descriptor reuse.}
+General-purpose SMR libraries decouple reclamation from dynamic lock-free structures.
+Hazard Pointers~\cite{michael04} and Pass-the-Buck~\cite{herlihy05} bound unreclaimed nodes under stalled threads via per-thread pointer reservations, whereas Read-Copy Update (RCU)~\cite{mckenney98} and Epoch-Based Reclamation (EBR)~\cite{fraser04,hart07} trade bounded worst-case space for low read overhead.
+DEBRA+~\cite{brown15} and Neutralization-Based Reclamation (NBR)~\cite{singh21} bound space by neutralizing stalled readers with OS signals (making reads revocable).
+Hazard Eras~\cite{ramalhete17}, Interval-Based Reclamation (IBR)~\cite{wen18}, Wait-Free Eras (WFE)~\cite{nikolaev20}, and Version-Based Reclamation (VBR)~\cite{sheffi21} use eras, intervals, or version tags to manage reuse.
+Recent SMR designs push this frontier further: Crystalline~\cite{nikolaev24} delivers fast lock- and wait-free bounded reclamation, Publish on Ping~\cite{singh25} lowers reservation publication overhead via asymmetric reader--reclaimer signaling, and RRR-SMR~\cite{arovi25} unifies reduction, reuse, and recycling for practical lock-free structures.
+Complementarily, version maintenance~\cite{vm}, multiversion garbage collection~\cite{mv}, and reusable descriptors~\cite{arbel17} bound retained versions or safely recycle control records.
+In our fixed-pool contract, however, two lifetimes end at different times: a displaced source may become writable while one of its tags remains forbidden, and a prepared target may become reusable before its issuer resumes.
+An asymptotic bound on retired nodes does not capture this exact interaction.
+
+\paragraph{Weak memory models, GPU consistency, and formal verification.}
+Our capacity theorem assumes sequential consistency~\cite{lamport79}, while practical implementations must respect the C++20 memory model~\cite{cpp,p0668,batty11,lahav17}.
+Speculative seqlock reads~\cite{boehm12,p1478} allow readers to retry after copying and require careful handling of racing loads even when failed copies are discarded.
+On GPUs, observed cross-block weak behaviors~\cite{alglave15}, the PTX memory consistency model~\cite{lustig19}, and PTX atomic-mapping rules~\cite{ptxmap} motivate auditing instruction scope and ordering separately from throughput.
+Our mechanized SC proofs use Lean~4~\cite{moura21} and our bounded RC11 checks use GenMC~\cite{kokologiannakis21}; recent advances such as RELINCHE~\cite{golovin25} for automated linearizability checking under relaxed memory consistency and relaxed-memory separation-logic verification of general-purpose RCU~\cite{jung25} highlight the remaining gap between bounded weak-memory checking and full mechanized refinement.
+
+\begin{table}[htbp]
+\caption{Comparison of related concurrency and memory-reclamation families by target problem, reader contract, publication model, and space characterization.}\label{relwork}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{3.5cm}@{}}
+\toprule
+Family & Target problem & Reader contract & Publication model & Space characterization\\\midrule
+Peterson / Simpson / Chen--Burns~\cite{peterson,simpson90,chen97} & 1-writer async registers & Irrevocable / wait-free & Atomic index writes & Protocol-specific buffer counts\\
+Large registers~\cite{berger,weiyavari26} & Multiword 1-writer reg. & Visible / invisible & Multi-block / register & Asymptotically tight register bounds\\
+Seqlocks~\cite{boehm12,p1478} & Low-overhead RW sharing & Speculative retry & Versioned lock & Constant (in-place)\\
+RCU / EBR~\cite{mckenney98,fraser04,hart07} & General dynamic SMR & Grace-period pin & Pointer CAS / store & Unbounded if reader stalls\\
+HP / PTB / Eras / IBR / WFE / VBR~\cite{michael04,herlihy05,ramalhete17,wen18,nikolaev20,sheffi21,nikolaev24,singh25,arovi25} & General dynamic SMR & Pointer / era / version & Pointer CAS & Scheme-dependent bounds\\
+DEBRA+ / NBR~\cite{brown15,singh21} & Fast bounded SMR & Revocable via signals & Pointer CAS & Scheme-dependent bounds\\
+Multiword CAS \& LL/SC~\cite{moir97,jayanti,wei,naderi24,bigatomics,bhw26} & Multiword CAS / LL-SC & Indirection / copy & Helping CAS / LL-SC & Base objects or words\\
+Conditional \& ABA LB~\cite{fich04,agw14,aba} & ABA-free base objects & Register reads & Bounded base objects & Tag \& register lower bounds\\
+\textbf{This work} & \textbf{Fixed-pool direct CAS} & \textbf{Irrevocable pin} & \textbf{Issuer-only CAS} & \textbf{Exact $M^*(d)$ (Eq.~\ref{bound})}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{Model, Terminology, and Main Results}\label{model}
+
+\subsection{Terminology and notation}
+Table~\ref{notation} lists the parameters. A \emph{cut} is a prefix at which the scheduler can suspend a client. A \emph{designated} writer retains its prepared target across a final pre-CAS cut. A nondesignated writer may \emph{surrender} that target once it can no longer publish it. The construction uses a \emph{lease}, an exclusive set of control words for one pending call. Its \emph{preflight} visits directory entries to settle earlier installations. Each entry \emph{owes} one slot, a ghost variable identifying which slot to return when the entry becomes free. An owner may stop forever without making this return.
+
+\begin{table}[htbp]
+\caption{Parameters of the fixed-pool publication capacity problem.}\label{notation}
+\centering\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Symbol & Meaning\\\midrule
+$R,M,S$ & Independent roots, total payload slots, and spare slots ($S=M-R$)\\
+$B,P$ & Sequential clients and concurrent protocol lease capacity ($P\ge f+1$)\\
+$f,d$ & Permanent stop budget ($f\ge0$) and number of designated clients ($0\le d\le B$)\\
+$T,L$ & Comparison tags per slot per root ($T\ge1$) and payload size in bytes\\
+$x,j,b$ & Validated source slot, prepared target slot, and comparison tag\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Object contract and progress}
+There are $B$ sequential, reusable clients and $R\ge1$ independent roots. Each client repeatedly invokes either $\mathrm{Read}(q)$ or $\mathrm{Transform}(q,g)$ on any root $q$. A read returns a private copy of the root's payload. A transform applies a bounded, pure function $g$ to a private snapshot, may recompute after interference, and acknowledges exactly one successful publication. Only a transform on $q$ modifies $q$, and capacity errors are disallowed.
+
+The shared arena consists of $M$ permanent slots of $L$ bytes. Each root stores one atomic word encoding a pair $h=(x,b)$, where $x$ is a slot index and $b \in \{0,\dots,T-1\}$ is a tag; we call $h$ a \emph{comparison identity}. Distinct roots always name distinct slots, and every comparison-relevant bit in the root word counts toward $T$. Live payloads are immutable, and every publication installs a fully initialized \emph{different} slot, even when $g$ reproduces the input bytes. A target slot must be outside the live root set, outside all protected reader copies, and outside all other writers' exclusive reservations. Metadata holds control information only: there is no in-place update, extra publication word, root descriptor, mutable indirection, or root write solely for bookkeeping.
+
+\paragraph{Validation and cuts.}
+A transform publishes at most once in any prefix and exactly once if it responds, and only the invoking client may perform that publication. Each attempt validates the exact root pair $h=(x,b)$ supplying its input and issues a strong single-word CAS expecting $h$, while any revalidation begins a fresh attempt. A successful CAS must be \emph{fresh}---no publication on that root may intervene between validation and the CAS, even if the bytes coincide---whereas a failed CAS compares words without dereferencing its desired slot.
+
+From any reachable prefix with at most $f$ earlier callers paused and all others idle, every completing solo continuation of a new call must expose the following cuts:
+\begin{itemize}
+\item A reader can be paused after validation with at least one shared payload access remaining; its validated slot stays protected from reuse until that access finishes, and regardless of concurrent interference the reader can complete its copy, release protection, and respond in bounded own steps.
+\item For each of the $d$ designated clients, a transform can be paused with its successful CAS as its very next step: its operands are fixed, its prepared target remains exclusively reserved through that step even if the source is displaced, no peer can suppress the CAS, and comparison equality alone suffices for success.
+\end{itemize}
+Both protections persist across arbitrary finite delays, whereas a nondesignated writer may relinquish its prepared target once publication becomes impossible even if a failing CAS still remains to be issued.
+
+\paragraph{Progress and cost.}
+We assume sequential consistency (SC), terminating primitives, $B\ge f+1$, $0\le d\le B$, and $f\ge0$. Every pending client can always take another step (including an unsuccessful probe), at most $f$ pending calls may permanently cease taking steps, and every other pending call receives steps through admission, cleanup, and return until it responds. In any execution with infinitely many call steps, infinitely many calls must respond; this system-wide progress condition permits individual starvation (including before reader validation), while safety must hold on every finite prefix including immediate resumption of any paused caller. We minimize the shared payload-slot count $M$ over deterministic implementations whose allocator may depend on the full execution history against a scheduler that can inspect operands. Control words are assumed wide enough for their stated domains, each root exposes exactly $T$ comparison identities per slot, and private copies and metadata are excluded from the slot cost.
+
+\subsection{Which assumptions matter?}
+The baseline needs distinct live slots, out-of-place replacement, irrevocable reader cuts and solo completion despite $f$ pauses. Speculative readers such as those in seqlocks~\cite{boehm12} need not supply the reader cut. The additional term uses retained targets and a finite comparison alphabet together with freshness and an unsuppressible CAS. Value equality alone would permit restoration of the same bytes. The argument also needs the freedom to direct successive calls to one root and to reuse clients in different roles.
+
+Indirection as used in LL/SC constructions~\cite{jayanti,wei} falls outside the direct-root restriction. The directory, lease count, state encodings and scan order are construction choices. The proof of necessity uses no assumption on how the allocator selects an eligible slot or how many control words it uses. The issuer-only rule avoids ambiguity about a call's outcome (Section~\ref{dup}). Section~\ref{relax} separates permission to help from the loss of the designated cut.
+
+\subsection{Main results}
+We state our unified capacity theorem first and derive the retention and release endpoints as immediate corollaries.
+
+\begin{theorem}[Mixed-population exact capacity]\label{thMixed}
+For every $R\ge1$, $f\ge0$, $T\ge1$, $B\ge f+1$, and fixed designated client set of size $d$ ($0\le d\le B$), the minimum number of shared payload slots is
+\begin{equation}\label{bound}
+ M^*(d)=R+f+1+\floor{\frac{\min(d,f)}{T}}.
+\end{equation}
+\end{theorem}
+
+\begin{corollary}[Target-retention endpoint]\label{thRet}
+If $d\ge f$, exactly $R+f+1+\floor{f/T}$ slots are necessary and sufficient. A simplified directory without offers, helpers, or cancellations attains this bound.
+\end{corollary}
+
+\begin{corollary}[Early-release endpoint]\label{thRel}
+If $d=0$, the exact capacity is $R+f+1$ for every $T\ge1$.
+\end{corollary}
+
+Equation~\eqref{bound} also gives the exact tag-width threshold for avoiding extra slots for a fixed $d$: attaining $R+f+1$ slots requires and suffices to have $T \ge \min(d,f)+1$. Figure~\ref{steps} illustrates the step function at $T=2$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+\begin{axis}[width=0.68\linewidth,height=4.8cm,xmin=0,xmax=6.3,ymin=8.6,ymax=12.5,xtick={0,1,2,3,4,5,6},ytick={9,10,11,12},xlabel={Designated clients $d$},ylabel={Minimum slots $M^*$},axis lines*=left,ymajorgrids,grid style={gray!25},tick label style={font=\footnotesize}]
+\addplot[const plot,thick,blue!60!black,mark=*,mark size=1.8pt] coordinates {(0,9)(1,9)(2,10)(3,10)(4,11)(5,11)(6,12)};
+\end{axis}
+\end{tikzpicture}
+\caption{Exact capacity $M^*(d)$ from~\eqref{bound} for $R=2$ roots, $f=6$ possible stops, and $T=2$ tags per slot. Each pair of designated clients up to $f$ adds one slot; only integer values of $d$ are admissible.}\label{steps}
+\end{figure}
+
+\section{A Lower Bound Against Adaptive Allocation}\label{lower}
+
+\subsection{Solo continuations and pinned readers}
+With at most $f$ paused calls and all other clients idle, running one available caller alone must finish; otherwise the paused calls could remain stopped forever and violate system-wide progress. The scheduler can therefore take any finite prefix of a solo continuation and later resume temporarily paused clients, using the stop budget only to justify each solo extension. In particular, the construction below can use exactly $f+1$ clients. Each temporary reader is resumed to completion before its client is reused. Its release may change allocator metadata but leaves every root, every other pin and every parked reservation intact.
+
+Freezing a reader during a validated copy of a root and running a solo transform to displace that slot, repeated $f$ times, produces $f$ distinct pinned slots because each mover must avoid every earlier pin. The next transform requires a target outside the $R$ live roots and $f$ pinned slots, yielding the baseline bound $M\ge R+f+1$ (including $f=0$).
+
+\begin{lemma}[Forbidden identity]\label{forbidden}
+Once the expected pair $h=(x,b)$ of a designated writer parked at its final CAS is displaced, no publication on that root may restore $h$ during the pause.
+\end{lemma}
+\begin{proof}
+If a publication restores $h$, resuming the parked writer immediately allows its CAS to succeed on its fixed operands despite an intervening publication, violating freshness on a finite prefix.
+\end{proof}
+
+\subsection{Separating blocked slots from forbidden identities}
+The central obstacle against an adaptive allocator is double counting: a naive argument charging two slot losses per stopped writer fails whenever the allocator selects a target slot whose comparison identities are already forbidden. We overcome this by forcing the two obligations onto disjoint slot sets. The argument below summarizes the two-phase adversary; Appendix~\ref{app:lower} gives the complete inductive proof with the formal stage invariant and explicit pause-budget accounting.
+
+First take $d\ge f$. By the baseline bound, the capacities to exclude are $M=R+f+k$ for $1\le k\le\floor{f/T}$. Invoke transforms only on a single active root $q$; the other $R-1$ roots retain their initial slots throughout and never reuse any identity constructed below. Fix a set $X$ of $k$ slots avoiding those $R-1$ untouched roots. Inside $X$ there are $K=kT\le f$ comparison identities; outside $X$ there are $f+1$ slots available to $q$ (including $q$'s current slot if outside $X$).
+
+We maintain the following invariant at stage $i \in \{0,\dots,K\}$: exactly $i$ designated writers are parked, expecting distinct displaced identities in $X$ and retaining distinct targets outside $X$, with no other pending calls. Stage $0$ holds vacuously. During a stage a slot is called usable in $X$ if at least one of its tags is outside the parked set, even if the implementation imposes additional restrictions. This set of slots is fixed until the next parking. Set $n=f-i$. At most $n+1$ outside slots remain unreserved. If $p$ slots in $X$ still possess at least one unblocked identity, then
+\begin{equation}
+ p \le K - i \le n.
+\end{equation}
+
+\paragraph{Phase 1: Force entry into $X$.}
+While $q$ lies outside $X$, pin its current slot with a temporary reader and run a solo transform on $q$, keeping earlier temporary pins. Each move remaining outside $X$ must land on a new outside slot. After at most $n$ temporary pins, if $q$ is still outside $X$, execute one more solo transform without adding a pin: the current outside slot cannot be its own target, so $q$ must enter $X$ (this also holds when $n=0$). Upon entry, release all temporary readers. Throughout, at most $i+n=f$ calls are simultaneously paused, leaving at least one mover available.
+
+\paragraph{Phase 2: Force an outside target.}
+For $i<K$, reserve one unparked designated caller for repeated solo probes, and fix $p$ at its value upon entering $X$. On the first $p-1$ distinct visits inside $X$, pin the current slot with a temporary reader before probing; on the $p$th visit, omit the new pin. Run the probe up to its successful solo pre-CAS cut. The cut comes from an actual completing solo path, so immediate continuation would publish the chosen target. Any target inside $X$ must therefore avoid the current slot, all pinned visits, and every exhausted slot (by Lemma~\ref{forbidden}). If the probe selects an inside target, let it finish and reuse the same designated caller on the next visit. On visit $p$, the other $p-1$ usable slots are pinned and the current slot cannot be its own replacement. Hence a probe must select an outside target by that visit.
+
+Park that first outside-target probe, release the temporary readers, and use an idle mover to displace the probe's source slot. Earlier reserved targets remain untouched, and the new forbidden identity in $X$ is distinct from all previous ones. The peak simultaneous pause count at parking is $i + (p-1) + 1 = i + p \le f$, establishing stage $i+1$. No probe relies on replaying an allocation decision after a reader release or any other interference.
+
+At stage $i=K$, the final displacement must have left $X$: the only identity still available on entry to that stage transition was the one just displaced. All identities in $X$ are now forbidden. Running Phase~1 once more forces $q$ to enter $X$, where no legal target exists---a contradiction independent of allocator history.
+
+\subsection{Mixed populations}
+For $d<f$ with $d\ge T$, permanently pin $f-d$ nondesignated readers on successively displaced slots. For $M=R+f+k$ ($1\le k\le\floor{d/T}$), this leaves $R+d+k$ unpinned slots, all $d$ designated clients, one additional mover, and a remaining pause budget of $d$. Use the remaining $d+1$ clients for all later roles. In particular, temporary readers may be designated clients who have yet to park. Choosing $X$ among unpinned nonroot slots and running the exact schedule above with $d$ in place of $f$ rules out every $M < M^*(d)$ (if $d<T$, the baseline $R+f+1$ suffices). This proves the lower bound in Theorem~\ref{thMixed}.
+
+\section{Matching Issuer-Only Publication Protocol}\label{construction}
+Set $a=\min(d,f)$ and $S=f+1+\floor{a/T}$. Allocate $P\ge f+1$ exclusive protocol leases. Each lease holds an owner word, an announcement $A[t]$, a helper protection $H[t]$, and three individually atomic descriptor fields $\mathrm{desc}[t]=(q,h,j)$ (Table~\ref{words}). Initially, the $R$ roots name $R$ distinct initialized slots, the $S$ directory entries $D[0\dots S-1]$ hold the remaining $S$ spare slots as \st{FREE}$(j)$, all leases are free, and all $A[\cdot]$ and $H[\cdot]$ entries are empty.
+
+\begin{table}[htbp]
+\caption{Shared control state of the issuer-only offer protocol.}\label{words}
+\centering\small
+\begin{tabular}{@{}llr@{}}
+\toprule
+Object & Values / meaning & Words\\\midrule
+$\mathrm{root}[q]$ & Atomic comparison pair $h=(x,b)$ & $R$\\
+$D[i]$ & \st{FREE}$(j)$, \st{BUSY}, or \st{OFFER}$(t,\ell)$ & $S$\\
+$A[t]$ & \st{NONE}, \st{PIN}$(x)$, \st{CANCELED}, or $\{\st{KEEP},\st{PREP},\st{STAGED},\st{ARMED}\}(h)$ & $P$\\
+$H[t]$ & Empty ($\bot$) or protected offer name $(u,\ell)$ & $P$\\
+$\mathrm{desc}[t]$ & Target root $q$, expected pair $h$, target slot $j$ & $3P$\\
+$\mathrm{Owner}[t]$ & Free or held lease lock word & $P$\\\bottomrule
+\end{tabular}
+\end{table}
+
+Algorithms~\ref{alg:read}, \ref{alg:visit}, and~\ref{alg:transform} specify the complete protocol. In \proc{Visit}, an unchanged source permits settlement only after cancellation. Only a claimant certifying a nonroot may initiate cancellation. All metadata accesses in the SC reference protocol are sequentially consistent, and every CAS compares complete immutable expected values (using scratch copies when host APIs overwrite expected operands on failure).
+
+\begin{figure}[htbp]
+\begin{clrsalg}{alg:read}{\proc{Read}$(q)$}
+\lnn Acquire lease $t$ by cyclic strong $\cas$ on $\mathrm{Owner}[0\dots P{-}1]$\\
+\lnn \kw{loop}\\
+\lnn \> $h \gets \mathrm{root}[q]$ \cmt{read $(x,b)$}\\
+\lnn \> $A[t] \gets \st{PIN}(h.\mathrm{slot})$\\
+\lnn \> \kw{if} $\mathrm{root}[q] = h$ \kw{then} \kw{break} \cmt{validated pin}\\
+\lnn \> $A[t] \gets \st{NONE}$\\
+\lnn Copy $\mathrm{payload}[h.\mathrm{slot}]$ to private buffer $v$\\
+\lnn $A[t] \gets \st{NONE}$; release $\mathrm{Owner}[t]$\\
+\lnn \kw{return} $v$
+\end{clrsalg}
+
+\begin{clrsalg}{alg:visit}{\proc{Visit}$(u, i)$}
+\lnn $w \gets D[i]$\\
+\lnn \kw{if} $w$ is not $\st{OFFER}(t,\ell)$ \kw{then} \kw{return}\\
+\lnn $H[u] \gets (t,\ell)$ \cmt{protect offer name before reading descriptor}\\
+\lnn \kw{if} $D[i] \ne w$ \kw{then} $H[u] \gets \bot$; \kw{return} \cmt{first recheck}\\
+\lnn $(q, h, j) \gets \mathrm{desc}[t]$\\
+\lnn \kw{if} $D[i] \ne w$ \kw{then} $H[u] \gets \bot$; \kw{return} \cmt{second recheck}\\
+\lnn $r \gets \mathrm{root}[q]$\\
+\lnn \kw{if} $r.\mathrm{slot} = j$ \kw{then} $\cas(D[i], w, \st{FREE}(h.\mathrm{slot}))$ \cmt{installed: return displaced source}\\
+\lnn \kw{elseif} $r \ne h$ \kw{then} $\cas(D[i], w, \st{FREE}(j))$ \cmt{source displaced: return target}\\
+\lnn \kw{elseif} $A[t] = \st{CANCELED}$ \kw{then} $\cas(D[i], w, \st{FREE}(j))$ \cmt{canceled: return target}\\
+\lnn $H[u] \gets \bot$
+\end{clrsalg}
+\caption{Reader (Algorithm~\ref{alg:read}) and helper-settlement (Algorithm~\ref{alg:visit}) procedures. A helper never accesses payload bytes and never writes $\mathrm{root}[q]$.}\label{fig:readvisit}
+\end{figure}
+
+\begin{figure}[htbp]
+\begin{clrsalg}{alg:transform}{\proc{Transform}$(q, g, \mathrm{class})$}
+\lnn Acquire lease $t$ by cyclic strong $\cas$ on $\mathrm{Owner}[0\dots P{-}1]$\\
+\lnn \kw{loop} \cmt{outer attempt loop}\\
+\lnn \> Validate $h = (x, b)$ from $\mathrm{root}[q]$ under $A[t] \gets \st{PIN}(x)$; copy $\mathrm{payload}[x]$ to $v$\\
+\lnn \> \kw{for} $i \gets 0$ \kw{to} $S-1$ \kw{do} \proc{Visit}$(t, i)$ \cmt{preflight while holding pin}\\
+\lnn \> $A[t] \gets (\mathrm{class} = \text{desig} \;?\; \st{KEEP}(h) : \st{PREP}(h))$; compute $v' \gets g(v)$\\
+\lnn \> \kw{for} $i$ in a cyclic pass over $\{0, \dots, S-1\}$ \kw{do}\\
+\lnn \> \> $w \gets D[i]$; \kw{if} $w$ is an offer \kw{then} \proc{Visit}$(t,i)$\\
+\lnn \> \> \kw{if} $w = \st{FREE}(j)$ with $j \ne x$ \kw{and} $\cas(D[i], w, \st{BUSY})$ \kw{then}\\
+\lnn \> \> \> For every $p\ne t$, sample $a_p\gets A[p]$ and, if nondesignated, $H[p]$\\
+\lnn \> \> \> Reject on $\st{PIN}(j)$; exclude $c$ on $\st{KEEP}(j,c)$ or $\st{ARMED}(j,c)$\\
+\lnn \> \> \> Reject if all $T$ tags are excluded; else select an eligible tag $b'$\\
+\lnn \> \> \> \kw{if} eligible, \kw{for} each sample $a_p\in\{\st{PREP}(j,\cdot),\st{STAGED}(j,\cdot)\}$ \kw{do}\\
+\lnn \> \> \> \> \kw{if} $\neg \cas(A[p], a_p, \st{CANCELED})$ \kw{then} reject and exit this loop\\
+\lnn \> \> \> \kw{if} candidate rejected \kw{then} $D[i] \gets \st{FREE}(j)$; \kw{continue}\\
+\lnn \> \> \> Write $v'$ into $\mathrm{payload}[j]$ \cmt{exclusive target ownership}\\
+\lnn \> \> \> \kw{if} $\mathrm{class} = \text{desig}$ \kw{then} \cmt{designated retention path}\\
+\lnn \> \> \> \> $ok \gets \cas(\mathrm{root}[q], h, (j, b'))$\\
+\lnn \> \> \> \> $D[i] \gets \st{FREE}(ok \;?\; x : j)$\\
+\lnn \> \> \> \kw{else} \cmt{nondesignated early-release offer path}\\
+\lnn \> \> \> \> Pick label $\ell \in \{0,\dots,P\}$ absent from sampled $H[\cdot]$ entries naming $t$\\
+\lnn \> \> \> \> \kw{if} $\neg \cas(A[t], \st{PREP}(h), \st{STAGED}(h))$ \kw{then} $D[i] \gets \st{FREE}(j)$; \kw{break}\\
+\lnn \> \> \> \> $\mathrm{desc}[t] \gets (q, h, j)$; $o \gets \st{OFFER}(t, \ell)$; $D[i] \gets o$; $ok \gets \mathrm{false}$\\
+\lnn \> \> \> \> \kw{if} $\cas(A[t], \st{STAGED}(h), \st{ARMED}(h))$ \kw{then} $ok \gets \cas(\mathrm{root}[q], h, (j, b'))$\\
+\lnn \> \> \> \> $\cas(D[i], o, \st{FREE}(ok \;?\; x : j))$ \cmt{issuer settlement}\\
+\lnn \> \> \> $A[t] \gets \st{NONE}$\\
+\lnn \> \> \> \kw{if} $ok$ \kw{then} release $\mathrm{Owner}[t]$; \kw{return}\\
+\lnn \> \> \> \kw{break} \cmt{failed CAS: restart with fresh root validation}\\
+\lnn \> $A[t] \gets \st{NONE}$ \cmt{pass exhausted: restart attempt}
+\end{clrsalg}
+\caption{Complete \proc{Transform} procedure (Algorithm~\ref{alg:transform}, separate-preflight policy). For $d\ge f$ all callers may take the designated branch (lines~16--18), omitting offers, visits, descriptors, $H[\cdot]$ and cancellations.}\label{fig:transform}
+\end{figure}
+
+\paragraph{Protocol mechanics.}
+A caller retains its lease $t$ across retries and clears $A[t]$ and $H[t]$ before releasing $\mathrm{Owner}[t]$. During \proc{Transform}, lines~3--5 validate $h=(x,b)$, copy the input privately, run preflight visits while still holding \st{PIN}$(x)$, and then switch $A[t]$ to \st{KEEP}$(h)$ (designated) or \st{PREP}$(h)$ (nondesignated). Because there are $P+1$ labels per issuer and at most $P-1$ other leases, line~20 always finds a free label $\ell$. Once a nondesignated writer posts $o=\st{OFFER}(t,\ell)$ (line~22), it ceases all byte accesses to $j$ and attempts settlement of $D[i]$ via CAS comparing $o$ (line~24). Cancellation before arming prevents the root CAS. If a helper reclaims $j$ after source displacement, any later armed CAS must fail. A canceled writer may restart immediately after returning a rejected candidate. Implementations may choose the label locally before writing the payload, using the same samples.
+
+\paragraph{Two scan orders.}
+Separate performs line~4 while pinned. Combined omits line~4 and uses the probes at line~7 as visits. Immediately after the first successful claim in an attempt, while holding \st{BUSY}, it visits every remaining index of that pass before sampling announcements. It then continues the usual search if certification fails, without repeating the extra suffix. If no claim succeeds, the ordinary search covers the whole directory. All these accesses are SC here. Section~\ref{weak} considers filtering visits by relaxed loads.
+
+\section{Correctness Under Sequential Consistency}\label{scproof}
+We prove safety and system-wide progress under SC via six lemmas.
+
+\begin{lemma}[Offer name reuse]\label{lem:reuse}
+While a helper $u$ holds a validated protection $H[u]=(t,\ell)$ for an offer occurrence $o=\st{OFFER}(t,\ell)$, issuer $t$ cannot post a distinct occurrence with the same name $o$. Consequently, any descriptor read passing both rechecks in \proc{Visit} belongs to that single occurrence, and any removal defeats a delayed helper settlement CAS.
+\end{lemma}
+\begin{proof}
+An offer occurrence begins at the store $D[i]\gets o$ (line~22) and ends at its removal. A delayed helper may validate a newer occurrence at its first recheck (line~4 of Algorithm~\ref{alg:visit}) and then collect fresh evidence. Once that first recheck succeeds, $u$ retains $H[u]=(t,\ell)$ until after its last possible action on $D[i]$. Any subsequent offer by lease $t$ must follow removal of the current occurrence and perform a fresh label scan over all peer $H[\cdot]$ entries (line~9 of Algorithm~\ref{alg:transform}). That scan observes $H[u]=(t,\ell)$ if $u$ can still act, excluding $\ell$ at line~20. Descriptor reads spanning removal and reuse therefore fail the second recheck (line~6 of Algorithm~\ref{alg:visit}), and after the second recheck any removal leaves $D[i]\ne o$ until $u$ clears $H[u]$, defeating a delayed settlement CAS.
+\end{proof}
+
+To prove ownership, predecessor settlement, and freshness jointly, consider a shortest execution prefix violating freshness or any of the following three invariants (all of which hold before its last event):
+\begin{enumerate}
+\item The $R$ roots and the $S$ directory obligations partition the $M$ payload slots. Every \st{BUSY} entry has a unique manual owner, and every posted offer's descriptor remains fixed until removal.
+\item Every settlement exposes exactly the entry's owed slot, and an issuer whose unsuccessful offer was removed early cannot subsequently commit freshly.
+\item A fresh displacement of an offer-installed root occurs only after the installing offer has been settled.
+\end{enumerate}
+Initially the live roots and free entries partition the arena. Claiming \st{FREE}$(j)$ retains $j$ as the entry's owed slot; posting an offer retains $j$ and ends manual ownership; and a successful root CAS atomically transfers the entry's owed slot from target $j$ to the displaced source $x$ in the ghost state, even if the issuer immediately stops.
+
+\begin{lemma}[Predecessor settlement]\label{lem:pred}
+At the earliest disputed event, no fresh CAS can displace an offer-installed root while the installing offer remains unsettled in the directory.
+\end{lemma}
+\begin{proof}
+Suppose a fresh CAS displaces an installation whose offer $o$ is still outstanding. The displacer validated that installation, so the predecessor posted $o$ before the displacer's validation. Because $o$ and its installed target $j$ persist through the displacer's preflight pass (line~4 of Algorithm~\ref{alg:transform}), the displacer's \proc{Visit} on $o$'s entry must take line~8 and settle $o$. A failed recheck or failed strong CAS already implies prior removal, contradicting that $o$ remains unsettled. In Combined, the persistent offer cannot be the index of the first successful claim. It must have been visited either in the search prefix or in the mandatory suffix before certification. This remains true if the first candidate is rejected and a later candidate is published.
+\end{proof}
+
+\begin{lemma}[Exact settlement and partition]\label{lem:settle}
+Every settlement (by helper or issuer) exposes exactly the owed slot and preserves the slot partition, and no detached offer can subsequently commit freshly.
+\end{lemma}
+\begin{proof}
+Consider only a successful removal. The issuer cannot reuse its lease before its settlement attempt. A helper still protects the name, so the same occurrence spans its validated observation and removal. Before its own installation, an outstanding offer holds $j$ exclusively as a nonroot. By Lemma~\ref{lem:reuse}, a helper passing both rechecks reads the exact descriptor $(q,h,j)$ of that occurrence.
+\begin{itemize}
+\item If $r.\mathrm{slot}=j$ (line~8), the helper has observed installation; by Lemma~\ref{lem:pred} on the strict prefix, no fresh displacement can intervene while $o$ remains pending, so $D[i]$ owes $h.\mathrm{slot}=x$.
+\item If $r.\mathrm{slot}\ne j$ and $r\ne h$ (line~9), installation has not occurred and the validated source has changed, so any later success would be stale and $D[i]$ owes $j$.
+\item If $r=h$ and $A[t]=\st{CANCELED}$ (line~10), arming at line~23 is impossible for this occurrence, so $D[i]$ owes $j$.
+\end{itemize}
+By Lemma~\ref{lem:reuse}, no state change after removal can authorize a stale helper CAS. Issuers know the boolean outcome $ok$ of their own root CAS and release manually only while still holding \st{BUSY}. Thus every fresh commit and every settlement preserves the partition.
+\end{proof}
+
+\begin{lemma}[Freshness]\label{lem:fresh}
+Every successful root CAS is fresh.
+\end{lemma}
+\begin{proof}
+Suppose the earliest violation is a successful stale CAS expecting $h=(x,b)$. Consider the last restoration of $h$ after displacement and before this success; by minimality, that restoration was fresh. Its writer claimed $x$ after the disputed writer's validation (since $x$ was live at validation and stays nonroot from claim to installation). The restoring writer's scan (line~9) must therefore observe the disputed writer's still-held lease: a \st{PIN}$(x)$ rejects $x$; a \st{KEEP}$(x,b)$ or \st{ARMED}$(x,b)$ excludes tag $b$; and a \st{PREP} or \st{STAGED} on $x$ requires cancellation (line~13) or rejection. Cancellation precludes arming and hence the disputed CAS. In the cancellation case, the disputed attempt cannot clear and reannounce between the sample and cancellation and still execute the disputed CAS. A transition to \st{ARMED} makes the cancellation CAS fail. The restoring and disputed attempts overlap, so they use distinct leases. This exhausts all cases without assuming that the stale writer still owns its original target.
+\end{proof}
+
+\begin{lemma}[Payload exclusion and linearizability]\label{lem:payload}
+No writer overwrites a payload slot while any validated reader is copying it, no two writers initialize the same slot concurrently, and every execution is linearizable.
+\end{lemma}
+\begin{proof}
+A validated reader retains \st{PIN}$(x)$ until copy completion. After displacement of $x$, any writer claiming $x$ as a nonroot scans all peer announcements and must observe the pin or a later state of that lease. Conversely, a late pin written after the scan cannot validate a claimed nonroot before a new publication. Same-lease accesses are sequential, and exclusive slot ownership (Lemma~\ref{lem:settle}) precludes concurrent initializations. The same pin argument covers transform input copies. Include pending transforms that have published in the linearized history and discard pending calls without an effect. Completed reads therefore linearize at validation and transforms linearize at their fresh root CAS (Lemma~\ref{lem:fresh}).
+\end{proof}
+
+\begin{lemma}[Resource charge and system-wide progress]\label{lem:charge}
+With $S=f+1+\floor{\min(d,f)/T}$ spares and $P\ge f+1$ leases, if at most $f$ pending calls stop permanently and all remaining pending calls receive steps, infinitely many calls respond in every infinite execution with continuing work.
+\end{lemma}
+\begin{proof}
+Assume for contradiction an infinite execution with continuing pending work but only finitely many responses. We establish four claims on a suffix of this execution:
+
+\begin{claim}[Lease and root stabilization]\label{clm:stab}
+There is a suffix in which no new invocations, lease acquisitions, lease releases, or root publications occur, and all continuing readers have finished.
+\end{claim}
+\noindent\emph{Proof of Claim~\ref{clm:stab}.} Because $B$ is finite and only finitely many responses occur, only finitely many invocations occur; each call acquires/releases a lease and publishes at most once. After the last such event, if no continuing caller holds a lease, every continuing caller either finishes its return path or acquires one of the $P>f$ leases via cyclic probing (since at most $f$ stopped calls hold leases). Once roots stabilize, any continuing reader validates in at most one retry and returns in bounded steps. Hence there is a continuing lease holder, and every such holder is a writer. Other callers may still be probing for admission.
+
+\begin{claim}[Draining of stale attempts and stopped transitions]\label{clm:drain}
+In a further suffix, every continuing lease holder validates a current root pair, no stopped issuer undergoes further cancellation or settlement, and no delayed cancellation can cancel a continuing writer.
+\end{claim}
+\noindent\emph{Proof of Claim~\ref{clm:drain}.} Because each directory pass over $S$ entries is finite and roots are fixed, every continuing attempt based on an older validation exhausts its pass and revalidates a current root pair. A claimant of a nonroot slot $j$ never cancels an announcement naming a live root slot $x\ne j$; even a delayed cancellation of an identical announcement held $j$ as a nonroot from its sample until its cancellation CAS, preventing a new validation of $j$ in the interim. Meanwhile, each of the at most $f$ stopped issuers can be canceled at most once and settled at most once. After the stale attempts drain, each continuing writer validates on its next attempt and cannot lose a current source or be canceled. Certification followed by publication would then succeed, contradicting stabilization. Thus each such writer completes infinitely many full unsuccessful searches. In both Separate and Combined, the search itself visits every persistent offer. A stopped offer with an installed target, a changed source or a canceled issuer must therefore be removed, since a failed strong settlement CAS implies prior removal. Choosing the suffix after all these finitely many events and stale scans finish proves the claim.
+
+\begin{claim}[Permanent resource charge bound]\label{clm:charge}
+In the stabilized suffix, strictly fewer than $S$ spare slots are unavailable to continuing writers.
+\end{claim}
+\noindent\emph{Proof of Claim~\ref{clm:charge}.} We charge physical slot occupancy and tag exclusions separately across the at most $f$ permanently stopped calls. A stopped call holding a \st{PIN} (even an unvalidated one) can block at most one spare slot, and because a reader or input-copying writer never holds a manual directory claim concurrently with a pin, it cannot simultaneously hold a \st{BUSY} entry. By contrast, a stopped designated writer can hold one directory entry (including after a successful root CAS, when the entry owes the displaced source) while also excluding one comparison identity via \st{KEEP}. A stopped nondesignated writer can hold at most one manual claim or one unresolved offer; its \st{PREP} and \st{STAGED} announcements are cancelable during candidate certification, and by Claim~\ref{clm:drain} any persistent unresolved offer must still name a current root pair rather than a nonroot slot. Finally, a stalled helper protection consumes only a label value, not a payload slot.
+
+Now let $u$ denote the number of stopped nondesignated writers whose \st{ARMED} announcement names a nonroot slot. Because arming occurs only after posting an offer, none of these $u$ writers holds a manual \st{BUSY} claim, and by Claim~\ref{clm:drain} every such offer has already been removed from the directory (whether its root CAS succeeded, failed, or remains poised against a displaced source). Consequently, these $u$ stopped writers occupy no physical spare slot at all. Across all $f$ stopped calls, at most $f-u$ spares are physically occupied, while at most $a+u$ nonroot comparison identities are excluded, where $a=\min(d,f)$. Because rendering an additional unblocked spare unusable requires excluding all $T$ of its comparison tags, the total number of unavailable spares is at most
+\begin{equation}
+ (f-u) + \floor{\frac{a+u}{T}} \le f + \floor{\frac{a}{T}} < S,
+\end{equation}
+where the inequality follows from $\floor{(a+u)/T} \le \floor{a/T} + u$ for every $T\ge 1$. Intuitively, surrendering a prepared target frees one physical spare at the cost of at most one additional excluded identity.
+
+\begin{claim}[Guaranteed publication]\label{clm:pub}
+Some continuing writer certifies and publishes an available spare, contradicting Claim~\ref{clm:stab}.
+\end{claim}
+\noindent\emph{Proof of Claim~\ref{clm:pub}.} By Claim~\ref{clm:charge}, there exists a spare slot $j^*$ outside every permanent slot block and tag exhaustion. Because no root publication or owed-slot transfer occurs in the stabilized suffix, $j^*$ always resides at a fixed directory index $i^*$ whenever it is \st{FREE}. Any continuing writer that claims $j^*$ cannot be rejected for pins or tag exhaustion, and any stopped \st{PREP} or \st{STAGED} record naming $j^*$ is canceled once and for all because stopped states no longer change after Claim~\ref{clm:drain}. Once any earlier finite claim on $i^*$ drains, a continuing writer either publishes some other slot or reaches the unchanged \st{FREE}$(j^*)$ entry in its cyclic scan, where its strong CAS succeeds unless another continuing writer claims $i^*$ first. Whichever continuing writer claims $i^*$ retains exclusive ownership throughout certification; moreover, because its validated source is a live root, no peer scanning a nonroot candidate can cancel it. It therefore arms (if nondesignated) and publishes $j^*$, contradicting Claim~\ref{clm:stab}.
+\end{proof}
+
+\paragraph{Why visits are passive.}
+To see why helper visits must not cancel a still-current \st{STAGED} issuer, consider one root, two nondesignated writers, $P=2$, $f=1$, and two spares. Pause the first writer immediately after it posts its offer, and let the second writer visit that entry, cancel and remove the offer, post its own offer, and pause. When the first writer resumes, its arming CAS fails, its settlement CAS loses, and it retries—allowing it to cancel the second writer's offer and post again. Repeating this sequence with roles exchanged yields an infinite livelock with a fixed root and zero responses under both scan orders (Separate visits during preflight, while Combined visits either in its search prefix or while holding the other spare in its suffix). Candidate-driven cancellation avoids this cycle because a writer only cancels announcements naming its own claimed nonroot slot, which can never coincide with an unchanged live root.
+
+Lemmas~\ref{lem:reuse}--\ref{lem:charge} establish sufficiency in Theorem~\ref{thMixed} and Corollaries~\ref{thRet}--\ref{thRel}.
+
+\section{Contract Relaxations and Randomized Implementations}\label{relax}
+To situate Theorem~\ref{thMixed} in the broader design space, we classify how slot capacity changes when individual clauses of the Section~\ref{model} contract are relaxed (Table~\ref{relaxtbl}), and analyze randomized tag/slot selection.
+
+\begin{theorem}[Contract-relaxation capacity bounds]\label{thRelax}
+Starting from the Section~\ref{model} contract with parameters $(R, f, T, d)$:
+\begin{enumerate}
+\item \textbf{Optional helping and no retention.} If designated target retention is waived and helpers may execute or suppress a parked writer's root CAS (using a per-operation descriptor/status word while keeping irrevocable reader pins), the exact minimum slot capacity is $R + f + 1$ for every $d \ge 0$ and every $T \ge 1$.
+\item \textbf{One extra atomic publication word.} If each root consists of an atomic pair $(x, b)$ together with an auxiliary comparison word of $W \ge 1$ distinct values updated atomically with the root (e.g., via double-width CAS), the exact minimum slot capacity is $R + f + 1 + \floor{\min(d,f)/(T \cdot W)}$.
+\item \textbf{Revocable reads.} Drop only the irrevocable reader cut, retaining the direct-CAS and designated-writer requirements. Write $a=\min(d,f)$. Then
+\begin{equation}\label{revbound}
+ R+a+1 \le M_{\rm rev}^*(d) \le R+f+1+\floor{a/T}.
+\end{equation}
+For $T=1$ the lower bound strengthens to $R+2a+1$. Consequently, for $d\ge f$ we have equality at $R+2f+1$ when $T=1$, and at $R+f+1$ when $T>f$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+\emph{(1)} The $f$ pinned readers of Section~\ref{lower} still require $R+f+1$ slots. Once target retention is waived, using the release branch for every client attains this count by Corollary~\ref{thRel}. Permission to help need never be exercised.
+
+\emph{(2)} A single atomic comparison now distinguishes $TW$ values per slot. Encoding the two fields as one tag gives both directions of Theorem~\ref{thMixed}. Independently written fields would not give this reduction.
+
+\emph{(3)} Park $a$ designated writers in succession at their pre-CAS cuts. Each reserves a distinct nonroot target. A remaining solo mover needs one more spare. For $T=1$, after each parking run the mover to completion on the same root. The displaced source now has its unique tag forbidden. No subsequent probe can select such a source as its successful target, and no reserved target can become a source. Induction gives $a$ disjoint targets and $a$ distinct forbidden nonroots. One final move needs a further spare. For the upper bound, the original protocol is still admissible because revocation is optional. Substituting $a=f$ gives the stated equalities.
+\end{proof}
+
+The bounds need not coincide for $a<f$ or for $1<T\le f$. One obstacle is writer interruption. Removing the reader guarantee does not recover a buffer held by a writer paused halfway through initialization. A proof using a single spare for $d=0$ would have to account for this cut and for safe resumption of the interrupted store.
+
+\begin{table}[htbp]
+\caption{Capacity results under changes to the publication contract.}\label{relaxtbl}
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Variant & Change & Slot capacity or bounds\\\midrule
+Base & None & $R+f+1+\floor{\min(d,f)/T}$\\
+Optional helping & No designated cuts & $R+f+1$\\
+Wider CAS & $TW$ identities per slot & $R+f+1+\floor{\min(d,f)/(TW)}$\\
+Revocable reads & Reader cut optional & Eq.~\eqref{revbound}, stronger at $T=1$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{theorem}[Random choices and fixed schedules]\label{thRand}
+Assume finite prefixes consume finitely many discrete random draws and that the required cuts, including the fixed CAS operands, are determined by the prefix. Require zero-error safety and almost-sure system-wide progress for each admissible schedule, with the same solo cuts as in Section~\ref{model}. Then $M\ge M^*(d)$ even for oblivious schedules, provided any finite sequence of caller steps and invocations can be prescribed in advance and followed by a solo continuation with at most $f$ stopped calls.
+\end{theorem}
+\begin{proof}
+Suppose $M<M^*(d)$. Use $f+1$ clients including $\min(d,f)$ designated ones. A schedule consists of client identifiers and a script of calls for each client. We construct these finite prefixes by existence, fixing the entire script before the resulting schedule is executed. A scheduled idle client begins its next call. On any draw sequence, a solo suffix for one client leaves at most $f$ other callers stopped. Follow the adversary in Section~\ref{lower}, maintaining a finite transcript of positive probability. At each solo phase, fix the current schedule prefix and schedule the chosen caller alone, leaving the other pending callers stopped. Conditional on the transcript, termination still has probability one: a positive conditional probability of failure would contradict progress for this fixed schedule. A completing continuation therefore has a finite positive-probability transcript, since there are only countably many finite draw sequences. Choose one, truncating it at the required cut if necessary. Subsequent choices need preserve only the prefix through that cut.
+
+A restoration of a displaced parked identity on any such transcript is impossible: append the parked CAS as the next scheduled step to obtain a fixed finite schedule with positive failure probability. Hence the same pin and reservation counts apply. After finitely many choices the construction leaves the mover without a legal publication, with at most $f$ others paused. Fix the concatenated schedule and continue the mover alone. The selected finite draws have positive joint probability by the chain rule. On that event safety precludes completion, contradicting almost-sure progress. The schedule is chosen by existence before execution, and no uniform lower bound on its probability is needed.
+\end{proof}
+
+\paragraph{Blind tagging.}
+If one instead permits error, consider a fixed experiment that restores a specific source slot with a fresh independent uniform tag and immediately resumes the parked CAS. Conditional on reaching that restoration before drawing the tag, the stale CAS succeeds with probability $1/T$. Across $N$ independent repetitions the error probability is $1-(1-1/T)^N$. Keeping this at most $\varepsilon$ requires
+$T\ge [1-(1-\varepsilon)^{1/N}]^{-1}$,
+which is asymptotic to $N/\varepsilon$ for fixed $N$ as $\varepsilon$ tends to zero. This calculation concerns independent trials with an immediate resumption. Counting arbitrary restorations in one execution would require a separate argument.
+
+
+\section{Conditional Mapping to C++20}\label{weak}
+The capacity theorem assumes SC. For practical C++20 implementations, we present a \emph{conditional} mapping assuming synchronized initialization, permanent storage, and atomic metadata whose SC operations form a single total order $\mathcal S$, with lease reuse ordered by sequencing or synchronized handoff. The reasoning relies on C++20 coherence, SC ordering, and fence synchronization~\cite{cpp,p0668,batty11,lahav17}; full operational refinement under the complete C++20 execution model remains open.
+
+\subsection{Two fences and a filtered visit}
+Keep all metadata modifications, CAS operations (including failures), root accesses, candidate probes, and full visits SC. Replace preflight by a relaxed hint load per directory entry, invoking a fresh SC \proc{Visit} only on entries that read an offer. After each successful directory claim, execute an SC fence $G$, take one independent relaxed sample of each required peer $A[p]$ and $H[p]$ (with addresses fixed before $G$), and execute an SC fence $J$ before acting.
+
+For a relaxed sample reading an SC modification $w$ whose immediate modification-order successor is $y$, the C++20 operation-to-fence and fence-to-operation rules imply
+\begin{equation}
+ w \sco J, \qquad G \sco y,
+\end{equation}
+omitting a missing successor. For a read of synchronized initialization, use a fictitious lower endpoint before all SC events. Since $G \sco J$ and $w \sco y$, a linearization point exists in $\mathcal S$ after $\max(G,w)$ and before $\min(J,y)$. These individual intervals suffice for the per-location exclusion arguments. They need not give a single snapshot or a total order preserving the source order of all relaxed samples.
+
+For predecessor settlement, let $o$ be the offer store, $b$ its installing CAS, $v$ the displacer's validation reading $b$, and $r$ the displacer's Separate preflight hint at $o$'s directory index. Then $o \sbef b \sw v \sbef r$. Write--read coherence forces $r$ to read either $o$ (triggering a fresh SC \proc{Visit}) or a later modification $w$ satisfying $w \sco G \sco c$ for the displacing CAS $c$, which already implies settlement strictly before $c$. Hint values never supply descriptors or authorize settlement.
+
+\subsection{Ordinary payload bytes}
+Release publication of initialized payload bytes synchronizes with acquiring root validation; a successful root CAS also acquires the preceding publication. Returning a displaced slot via a releasing directory update passes that history to the next acquiring claim. When a helper returns a displaced slot, its target test acquires the installing CAS; for an uninstalled target, the helper's settlement CAS acquires the posting store (which follows payload initialization).
+
+For the first overwrite after a validated reader copy, a distinct-lease scan cannot read an announcement older than the protecting \st{PIN}$(x)$. A later release store by the reader carries the copy, and a cancellation RMW with acquire--release semantics carries that history as well (extending the release sequence~\cite{cpp}). The relaxed sample reading the release, followed by acquiring fence $J$, orders the copy before overwrite. Same-lease reuse obtains this order by sequencing or handoff. To transfer real-time order, assume each response preceding a later invocation is ordered before it by sequencing or synchronization, including across clients, strongly enough to order the corresponding SC events. Wall-clock separation alone supplies no such C++ relation.
+
+\subsection{Combined pass and visibility}
+A \emph{combined-pass} variant switches $A[t]$ from \st{PIN}$(x)$ to \st{KEEP}/\st{PREP} before searching and merges preflight into the candidate scan. Each SC probe seeing an offer calls \proc{Visit}. When the writer claims its first free candidate at one-based position $m$ in its permutation, it holds \st{BUSY} and takes relaxed hints over the remaining $S-m$ suffix entries before fence $G$. The prefix was covered by SC probes, the claimed entry was free, and the suffix is covered by the filtered-hint argument. Across that first claim, the writer performs $m + (S-m) = S$ initial directory reads instead of $S + m$ under separate preflight, saving $m$ directory probes at the risk of holding \st{BUSY} longer during suffix visits.
+
+For the progress argument, candidate probes that observe an offer also perform a full visit, even after a separate preflight. For infinite executions, additionally assume each SC event has finitely many SC predecessors and continuing callers receive steps. Fence-to-operation coherence then ensures $G$ eventually follows every fixed final harmful modification, and SC probes in full unsuccessful passes prevent preflight hints from remaining stale. Relaxing \emph{both} probes and hints breaks this visibility argument: with one spare and two clients on separate leases, a writer that never claims an entry reaches neither fence and can legally loop reading a stale \st{BUSY} value under coherence alone.
+
+\section{Verification and Adversarial Tests}\label{verification}
+
+\subsection{Replaying the capacity obstruction}
+We give an executable allocation witness for the two adjacent capacities in~\eqref{bound}. Set $k=\floor{\min(d,f)/T}$. Leave $R-1$ roots untouched. First pin and displace $f-kT$ successive sources. Then repeat the following group $k$ times. Choose a fresh destination $y$ and let $x$ be the current source with tag zero. For $b=0,\ldots,T-1$, park one designated writer expecting $(x,b)$ with a fresh target and move the root to $y$. Except after the last tag, return to $x$ with tag $b+1$. The last move leaves $y$ as the next group's source. Parked writers never use $y$ as a target.
+
+\begin{table}[htbp]
+\caption{Selected allocation witnesses. Each pair of runs uses the same prefix. The last column counts legal slot--tag pairs at $M^*-1$ and $M^*$, respectively.}\label{cases}
+\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+$(R,f,T,d)$ & $M^*$ & Pins & Parked writers & Exhausted slots & Moves & Legal pairs\\\midrule
+$(1,1,1,0)$ & 3 & 1 & 0 & 0 & 1 & 0 / 1\\
+$(1,1,1,1)$ & 4 & 0 & 1 & 1 & 1 & 0 / 1\\
+$(1,2,1,1)$ & 5 & 1 & 1 & 1 & 2 & 0 / 1\\
+$(1,2,2,2)$ & 5 & 0 & 2 & 1 & 3 & 0 / 2\\
+$(2,5,2,4)$ & 10 & 1 & 4 & 2 & 7 & 0 / 2\\
+$(4,8,3,7)$ & 15 & 2 & 6 & 2 & 12 & 0 / 3\\\bottomrule
+\end{tabular}
+\end{table}
+
+The script checks each move against current pins, reservations and forbidden pairs and enumerates the terminal choices (Table~\ref{cases}). It covers 810 tuples with $R\in\{1,2,4\}$, $0\le f\le8$, $1\le T\le5$ and $0\le d\le f+1$. Each tuple gave zero choices below the bound and exactly $T$ at the bound. This checks the accounting for a prescribed allocator, whereas Section~\ref{lower} and Appendix~\ref{app:lower} supply the general argument against arbitrary adaptive allocation.
+
+\paragraph{Branching over allocator choices.}
+A second checker implements the two-phase schedule itself. After the mixed reduction set $a=\min(d,f)$ and remove untouched roots. For $1\le a\le5$, $1\le T\le a$ and $1\le k\le\floor{a/T}$ it starts at every pair on $a+1+k$ slots. It branches over every legal target and tag, including the move after a probe parks. The search merges equal current pairs, reserved sets, forbidden identities and temporary pins. This forgets allocator history but allows every legal reply again. Parking choices need only record the reserved slot and the source identity. Across 27 parameter triples it visited 148,193 distinct states summed over instances and expanded 1,660,983 reply edges. Every branch ended without a legal move. This is an exhaustive check of the small abstract schedule under the exclusion rules, independent of the protocol's allocator.
+
+\subsection{What Lean checks}\label{lean}
+The Lean~4.15.0 development~\cite{moura21} separates a lower-bound argument on cuts, a guarded transition system, concrete scan models and weak-memory graph lemmas. The following is the interface to the strengthened lower bound, with mathematical symbols transliterated.
+\begin{lstlisting}
+theorem cuts_lower_bound {R : Nat} (hR : 1 <= R) (hslots : R <= M)
+    (C : SoloCuts (M - (R - 1)) T f B d) :
+    capacity R f T d <= M
+\end{lstlisting}
+
+\paragraph{Lower bound.}
+After setting aside the $R-1$ untouched roots, the active root operates over $M-(R-1)$ slots. Rather than assuming an \texttt{AdversaryInterface} whose solo moves and designated probes avoid forbidden identities by hypothesis, the \texttt{SoloCuts} interface derives that exclusion directly from freshness. Specifically, each solo completion supplies a new physical target outside all active pins and reservations, strictly increments a ghost publication counter, and leaves the validation times of parked calls unchanged; every eligible probe likewise yields a pre-CAS pause retaining that target. Because any parked writer's validation time is at most the pre-move counter, restoring its expected comparison word would let its immediate strong CAS succeed and force its validation time to equal the strictly larger counter, contradicting freshness (\texttt{SoloCuts.no\_restore}). Constructing these solo cuts from arbitrary executions—including reader suspension, solo completion, and the single-root projection—remains a mathematical proof in Section~\ref{lower} and Appendix~\ref{app:lower}.
+
+\paragraph{Upper bound.}
+The mechanized abstract state machine fixes the pool size at $M^*(d)$ in its configuration, fuses offer posting with arming, and reads the ghost obligation directly during helper settlement. Its per-root commit theorem assumes a \texttt{FairService} premise stating that an enabled stabilized configuration eventually commits on root $q$. That premise is stronger than step-level scheduling fairness, since a quiet root need never receive a transform under our contract; accordingly, system-wide progress without per-root service is proved by hand in Lemma~\ref{lem:charge}.
+
+Two additional concrete-scan models inspect one peer at a time: the retention model fuses publication with directory return, while the offer model separates the announcement and protection scan cursors, merges staging with posting, and omits publication and settlement. Their clean-tag and fresh-label guarantees therefore hold within the modeled transition systems, leaving end-to-end refinement across a stopped issuer, a delayed helper, and subsequent lease reuse as future mechanization work. Likewise, the companion weak-memory development proves ordering lemmas over abstract event graphs under explicit visibility hypotheses rather than extracting executions directly from C++20 or PTX binaries.
+
+\paragraph{Audit boundary.}
+Clean Lean builds audit the axiom dependencies of 40 selected sequential-consistency results and 14 weak-memory results: 13 rely on no axioms at all, and the remainder depend only on standard Lean kernel axioms (\texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}). For instance, the mechanized seqlock lemma rules out accepting an older sequence value after observing a later payload under fence synchronization, while still relying on external arguments for writer serialization, initial acquisition, and counter non-wrap.
+
+\subsection{Bounded memory-model checks}
+The local enumerator passed seven calibration and fourteen protocol cases using selected coherence and SC constraints. It omits a general calculation of strong happens-before. Separately, GenMC 0.12.0~\cite{kokologiannakis21} with LLVM 14 under RC11 gave nine clean results, two races and four assertion violations across the 15 original C11 paths, matching their expected outcomes. Removing $J$ or breaking a release sequence with a relaxed store exposed copy--overwrite races. Negative controls also exercise an early filter, repeated relaxed probes, unsafe label reuse and omission of $G$. Auxiliary SC markers can restrict executions. A new three-thread slice starting from a posted offer tests arming against displacement, cancellation and a helper (23 complete executions without a reported violation).
+
+For a sequence lock, we used two one-shot writers, two atomic payload words and one reader. In separate runs checking version agreement and word agreement, each corrected test passed 72 executions. Removing either the writer release fence or reader acquire fence allowed the reader to accept $(4,2)$ between two sequence observations of 2. These are counterexamples to the weakened versions.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Complete GenMC executions of the bounded C++20 driver. No race or assertion failure was reported. Counts apply to these translations only.}\label{bounded}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Policy & $d$ & $T$ & $M$ & Writer 0 attempts & Executions\\\midrule
+Separate &0&1&3&2&57,910\\
+Separate &2&1&4&2&4,928\\
+Separate &1&2&3&2&22,972\\
+Combined &0&1&3&1&432\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{bounded} uses $B=P=2$, $R=f=1$, 64-bit roots and 64-byte payloads. Thread 1 attempts a read then one transform and is designated in the mixed case. Thread 0 can reuse its descriptor in the first case. The driver specializes the passive header to fixed arrays, explicit word copies and a single attempt per operation, dropping failed attempts. It removes sleep and timing, and replaces aligned eight-byte zero fills in the LLVM translation with zero stores. After joining, it checks quiescent announcements and protections, conservation, checksums and sequence against successful publications. Multiple tags or repeated attempts permit additional paths but do not certify branch coverage. These finite checks establish neither linearizability of every history nor progress.
+
+\subsection{Detecting duplicate publication under helper-executed CAS}\label{dup}
+A two-writer schedule illustrates why an issuer cannot infer success from the current root. Start at value~1 with $R=f=T=1$, $P=2$, $d=0$. Pause writer~0 after arming. Suppose writer~1 publishes the pending increment for writer~0, settles it, and publishes its own increment. The root now holds value~3 in another slot. Writer~0 resumes, fails its CAS, sees its target absent and retries. The result is 4 for two calls. Slot conservation and checksums alone would accept this execution. The issuer-only rule makes the issuer's CAS result definitive, and the final sequence test detects the extra increment.
+
+\section{Choosing a layout}\label{cost}
+Let $C$ denote the byte budget for shared arrays, $w$ the root width in bytes, and $S_d=M^*(d)-R$. With eight-byte directory and lease words, an unpadded layout using $k$ words per lease requires
+\[
+ C_d=(R+S_d)L+wR+8S_d+8kP\quad\text{bytes},
+\]
+where $k=6$ for either offer policy and $k=2$ (with $S_B$) for helper-free Retention, and static lease assignment can omit one owner word in both cases. For aligned slots, replace $L$ by the slot stride and add any array padding; any comparison should restrict attention to designs that satisfy the required retention rights (granting more rights than promised is always safe).
+
+Setting $m=\floor{f/T}-\floor{\min(d,f)/T}$, switching from full retention to an offer layout at the same root width saves
+\begin{equation}\label{breakeven}
+ \Delta=m(L+8)-32P\quad\text{bytes}.
+\end{equation}
+Whenever $m=0$, Retention dominates on both memory and simplicity; otherwise, an offer layout uses fewer bytes precisely when $L>32P/m-8$. If only an offer layout fits within $C$, the remaining question is whether its throughput suffices, whereas if both layouts fit, minimizing slots alone does not justify slower updates. Because Separate and Combined have identical layout costs---differing only in whether helper visits precede claiming or run while holding a claimed candidate---the choice between them depends on the target contention pattern.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Design choices at $R=2$, $B=P=5$ and $f=4$. Positive differences favor offers. The remaining $d$ writers keep their targets.}\label{design}
+\begin{tabular}{@{}rrrrrrl@{}}
+\toprule
+$T$ & $d$ & $M^*(B)$ & $M^*(d)$ & $\Delta$ at 64 B & $\Delta$ at 4 KiB & Smaller layout at 64 B\\\midrule
+1 & 0 & 11 & 7 & 128 & 16,256 & Offers\\
+1 & 2 & 11 & 9 & $-16$ & 8,048 & Retention\\
+2 & 0 & 9 & 7 & $-16$ & 8,048 & Retention\\
+4 & 0 & 8 & 7 & $-88$ & 3,944 & Retention\\
+8 & 0 & 7 & 7 & $-160$ & $-160$ & Retention\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For example, with $T=4$, $w=4$, $d=0$, and $L=1$\,MiB, seven payloads plus 288 control bytes fit inside an 8\,MiB shared arena while eight payloads alone exhaust it, yielding a net saving of 1,048,424 bytes; if a third tag bit is available, both layouts need seven slots and Retention is strictly smaller. This calculation excludes per-worker scratch memory, however: with two private buffers per worker, five workers require an additional 10\,MiB for payload copies alone, so any whole-device budget must account for both private buffers and scan arrays.
+
+\section{CPU experiments}\label{cpu}
+Because the byte savings of early target release depend on the slot count and the metadata cost (Section~\ref{cost}), the CPU and GPU experiments in Sections~\ref{cpu}--\ref{gpu} serve as an empirical sanity check: they verify that our passive-visit implementations operate cleanly under high contention and measure the exact throughput cost of recovering spare slots across payload sizes.
+
+\subsection{Protocols and controls}
+All timed directory runs use passive visits and static lease ownership ($B=P$, excluding dynamic admission), leaving at least one worker and lease beyond the stop budget in every tested configuration. Separate filters its preflight pass through relaxed hints, whereas Combined covers the mandatory suffix on its first successful claim even if that candidate is subsequently rejected; both policies visit any offer observed by an SC probe and may abort a rejected candidate or restart an already canceled attempt, without ever canceling a writer whose source remains current. Retention designates all workers and bypasses offers entirely, while the two offer policies designate no writers unless stated otherwise.
+
+To contextualize these numbers, we include three controls that operate under different contracts while copying, verifying, and recomputing the same records: a per-root mutex that serializes transforms and protects reader copies, a sequence lock (detailed below), and a fixed-pool hazard-pointer baseline~\cite{michael04}. The hazard-pointer control allocates $R+2P$ slots and holds an SC hazard from validation through the writer's CAS, requiring a reclaimer to claim a free slot and confirm it is unprotected while readers revalidate after publishing a hazard; this prevents recycling a validated source regardless of tag wrap, though the chosen pool size and linear scan are implementation-specific.
+
+\paragraph{Sequence lock.}
+Writers serialize by an acquire CAS from an even sequence to the next odd value. After computing the replacement, a release fence precedes relaxed atomic payload stores. A release store publishes the next even value. A reader acquires an even sequence, loads atomic words relaxed, executes an acquire fence and accepts only if a relaxed recheck returns the same value. The initial acquire excludes older payload modifications by coherence. If a word comes from a later writer, that store and load connect the writer's release fence to the reader's acquire fence~\cite{cpp,boehm12,p1478}. The odd transition then happens before the recheck, which cannot read the initial even modification. This reasoning assumes no sequence repetition across a read (fewer than $2^{63}$ increments of the even version for a 64-bit counter). An odd writer can block every other operation on its root. Dropping the writer fence invalidates the argument even with atomic payloads.
+
+\subsection{Workloads and inference}
+CPU experiments ran in an Ubuntu 22.04 guest under WSL2 exposing six Intel Core i5-12500 cores (two logical CPUs per core) and 7.7\,GiB of memory, compiled with GCC 11.4 (\texttt{-O3 -march=native -pthread}). Linux affinity pins one worker per guest core before using hyperthread siblings, though the host governs physical placement and frequency scaling. Within each seed, every thread replays identical precomputed root and operation sequences across policies; timing spans common start and end barriers (thus including the tail drain as contenders finish), after discarding one warm-up per case and rotating execution order to balance position effects. Because the directory policies also record retries, probes, and visits, instrumentation overhead can differ slightly across policies.
+
+All applicable integrity checks passed across 1,422 measured runs and 123 warm-ups, totaling 209,882,880 measured operations (including 196,835,670 transforms). Every read and transform verifies its input checksum, and post-join checks confirm per-root sequence counts, final record contents, a bijection between live and free slots, and quiescent announcements and helper protections (with flags and hazards checked separately for the hazard control), though such end-of-run checks cannot rule out every transient error.
+
+We summarize performance with medians and within-seed throughput ratios. For $n$ paired runs with sorted ratios $r_{(i)}$, we report the pointwise sign-test interval $[r_{(k)},r_{(n+1-k)}]$ for the largest $k$ satisfying $2\Pr\{\mathrm{Bin}(n,1/2)<k\}\le0.05$ (ranks 5 and 14 for 18 CPU pairs, and ranks 4 and 12 for 15 GPU pairs), noting that shared-host drift and cyclic ordering can violate strict independence. Six-seed sensitivity sweeps are purely descriptive, and all raw timings, quartiles, and per-seed ratios can be reconstructed from the archived logs.
+\subsection{Throughput and space}
+Table~\ref{principal} uses five workers, $R=2$, $f=4$, $T=1$ and 64-bit roots. Retention runs lasted a median 93--174\,ms across these sizes (range of case medians). Each worker performs $\min(75{,}000,128\,\mathrm{MiB}/L)$ transforms. Retention uses 11 slots, the offer policies seven, the hazard pool 12 and the two in-place controls two. Table~\ref{ratios} compares the directory policies within each seed.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Write-only CPU medians in thousands of transforms/s, 18 paired seeds. HP denotes the fixed hazard pool. In-place controls can block.}\label{principal}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Payload & Retention & Separate & Combined & Mutex & Seqlock & HP\\\midrule
+64 B &4,046&1,974&2,094&13,602&14,835&5,560\\
+256 B &3,738&1,996&2,102&8,232&11,086&4,968\\
+4 KiB &940&813&824&623&1,063&958\\
+64 KiB &74.13&73.78&73.53&60.70&66.92&74.23\\
+1 MiB &3.87&4.10&4.11&4.72&4.31&3.78\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Median paired throughput relative to Retention with sign intervals. The last three columns give median retries per transform in the same policy order as the first three rates of Table~\ref{principal}.}\label{ratios}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Payload & Separate & Combined & Ret.\ retries & Sep.\ retries & Comb.\ retries\\\midrule
+64 B &0.473 [0.457, 0.505]&0.506 [0.493, 0.533]&1.31&1.53&1.52\\
+256 B &0.534 [0.520, 0.549]&0.556 [0.525, 0.580]&1.40&1.59&1.57\\
+4 KiB &0.866 [0.851, 0.881]&0.884 [0.860, 0.890]&1.78&1.83&1.86\\
+64 KiB &0.991 [0.971, 1.005]&0.982 [0.973, 0.999]&1.81&1.80&1.81\\
+1 MiB &1.062 [1.043, 1.080]&1.072 [1.051, 1.087]&1.75&1.73&1.72\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At 64 bytes the four recovered slots save just 128 modeled bytes and Separate loses more than half the throughput. With four writers, $R=f=T=2$ and 256 bytes, one saved slot is worth 136 bytes. Retention, Separate and Combined deliver 4.306, 2.226 and 2.423 million transforms/s. Separate incurs 1.65 retries per transform against 1.03 for Retention. The median paired ratio is 0.512 [0.491, 0.540]. The small-payload penalty remains substantial after removing eager cancellation.
+
+At 1\,MiB, the four-slot difference saves 4,194,176 modeled bytes. Both offer policies now exceed Retention, although the mutex has the highest median. The retry counts are close. The result compares different pool sizes and directory lengths.
+We therefore repeated the 1\,MiB comparison with 18 pairs per control. Keeping $T=1$ and giving all three policies 11 slots reduces the Separate ratio to 1.000 [0.985, 1.019] and Combined to 1.015 [0.996, 1.024]. With 65,536 tags and seven slots each, the ratios are 0.987 [0.968, 1.002] and 1.006 [0.979, 1.024]. The advantage in Table~\ref{ratios} does not persist clearly at matched capacity. Changing capacity alters both scan length and working set. These runs do not isolate cache effects.
+\paragraph{Packed comparison.}
+Five workers each processed 128\,MiB of updates using a 32-bit root with two tag bits. At $R=2$, $f=T=4$ both offer policies use seven slots instead of eight. For 4\,KiB, 64\,KiB and 1\,MiB, Combined achieved paired ratios of 0.902 [0.888, 0.908], 0.999 [0.994, 1.013] and 1.001 [0.978, 1.029]. Separate achieved 0.887, 0.999 and 1.002. Near-unity point estimates at large sizes do not establish equivalence.
+
+\paragraph{What memory was measured?}
+The 1\,MiB packed case models 8,388,744 shared bytes for Retention and 7,340,320 for offers. The uniform CPU implementation includes the unused helper and descriptor arrays even in Retention, bringing its actual shared array elements to 8,388,904 bytes. All policies allocate $P(2L+16P)$ scratch bytes for input, output and scan arrays, here 10,486,160 bytes. The CSV also records whole-process resident memory at the start barrier. For this packed case all three median resident samples were 24,080,384 bytes. The resident set includes streams, mappings and retained allocator pages, so differences do not estimate marginal layout costs. CUDA likewise allocates common helper arrays and scratch in device memory.
+
+\paragraph{Sensitivity.}
+At 256 bytes and $P=5$, increasing the comparison alphabet to 65,536 eliminates any slot saving. Separate still achieves just 0.493 of Retention. The implementation selects the first eligible tag. At most $P-1$ exclusions make a 64-bit candidate mask sufficient here, so this tests available capacity without exercising all tags. With $T=1$ and two designated clients, the nine-slot mixed implementation achieves 0.637 (Separate) and 0.669 (Combined). Spreading updates across 64 roots reduces Separate's median retries to 0.052 but leaves its ratio at 0.536.
+
+For $R=f=T=2$, Separate's median retries rise from 0.79 at three workers to 6.62 at eight, while Retention rises from 0.66 to 2.39. At 12 workers, $R=2$, $f=11$ and $T=1$, the three directory policies deliver 2.51, 1.25 and 1.30 million transforms/s respectively. This last point also changes the stop budget. With five workers, $R=2$, $f=4$, $T=1$ and 95\% reads, the respective rates are 24.79, 21.64 and 22.09 million operations/s. The sequence lock reaches 64.18. At 50\% reads the rates fall to 6.85, 4.08, 3.94 and 16.32. Short read-heavy trials are particularly sensitive to scheduling.
+
+\paragraph{Suspension and cancellation.}
+Requesting a $100\,\mu$s sleep under the pin on every hundredth update by worker zero, including retries, gives 1.96, 1.45 and 1.48 million transforms/s in the five-worker 256-byte case. Separately, we suspend an issuer immediately after posting on a single root ($f=T=1$, $P=2$). Under each passive policy the survivor completes 10,000 updates before the issuer is allowed to resume. After resumption both drain and the final sequence is 10,002 from initial value 1.
+
+Alternating the two writers at the same posting hook replays the cancellation cycle in Section~\ref{scproof}. With eager visits both implementations reach the cutoff of 1,000 posts and incur 999 retries before completing the two calls after release. Passive visits need two posts and one retry. The tests check the schedule and cleanup. The unbounded argument rests on the repeatable transition pattern.
+
+\section{Device-scope experiments}\label{gpu}
+\paragraph{Mapping and measurements.}
+Device-scope kernels ran on a GeForce RTX 3050 (20 streaming multiprocessors, sm\_86) under CUDA 11.5.119 and WSL2, with each GPU thread owning a dedicated lease. The 32-bit root encodes $xT+b$ while the 64-bit root packs two 32-bit fields, and descriptors use a canonical unpacked representation. Both root widths execute explicit device-scope acquire--release CAS bracketed by SC fences; aside from relaxed hints and samples, metadata loads use a leading SC fence followed by an acquire load, while stores use a leading SC fence, a release store, and a trailing SC fence, strengthening the PTX mappings in~\cite{ptxmap}. After adding the leading store fence we restarted the full sweep and discarded the earlier pilot; the rebuilt PTX contains both CAS widths, 127 static device-scope SC fences, and no block-only synchronization in the audited operations, although static instruction counts cannot establish path-level ordering or refinement.
+
+CUDA events bracket a transform kernel, excluding host setup and checking. Seeded per-thread root choices advance once per operation, independently of retries. A launch includes startup and drain. Each configuration uses a warm-up for each policy, then 15 paired seeds with five appearances in each order position per policy. After each kernel the host replays the root choices, checks final sequences, tags and checksums, and verifies the live/free partition and empty announcements and protections. The kernel also checks each input copy.
+
+\paragraph{Short launches.}
+The factorial design crosses $R\in\{8,16,32\}$, $T\in\{4,16\}$, 1 and 4\,KiB, both widths, four grids and three policies. With $f=2$, each uses $R+3$ slots. Each thread completes ten transforms. Table~\ref{short} holds root count, payload and tags fixed.
+
+\begin{table}[htbp]
+\caption{Short-run medians in thousands of transforms/s at $R=32$, $T=4$ and 4\,KiB. Each triple lists Retention, Separate and Combined.}\label{short}
+\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+&\multicolumn{3}{c}{32-bit root}&\multicolumn{3}{c}{64-bit root}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Blocks $\times$ threads & Retention & Separate & Combined & Retention & Separate & Combined\\\midrule
+$2\times16$ & 3.78&5.02&3.51&3.73&4.95&3.51\\
+$4\times16$ & 2.02&3.05&1.96&2.02&3.06&1.97\\
+$16\times2$ & 6.99&10.12&6.75&7.16&10.23&6.66\\
+$32\times1$ & 54.36&42.99&42.88&54.40&43.00&42.67\\
+\bottomrule
+\end{tabular}
+\end{table}
+\paragraph{Longer launches.}
+We held the writer count at 32 while varying block geometry (Table~\ref{long}). Series A uses the packed 4\,KiB configuration in Table~\ref{short} with 64 updates per writer. Series B uses $R=f=4$, $T=1$, $d=2$, 256-byte records, 64-bit roots and 128 updates per writer. Retention needs 13 slots versus 11 with offers in B. Recovering those two slots still costs 496 extra modeled bytes because $P=32$. A separate eight-writer case ($8\times1$, 512 updates each, packed 1\,KiB, $R=8$, $f=4$, $T=2$, $d=0$) reduces 15 slots to 13, saving 1,808 modeled bytes. Separate and Combined achieve paired ratios of 0.765 and 0.766 there.
+
+\begin{table}[htbp]
+\caption{Longer CUDA runs. Median failed outer attempts per update and paired throughput ratios relative to Retention. Brackets show sign intervals for Separate.}\label{long}
+\centering\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & Grid & \multicolumn{3}{c}{Retries per update} & \multicolumn{2}{c}{Throughput ratio}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-7}
+ & & Retention & Separate & Combined & Separate & Combined\\\midrule
+A & $2\times16$ &75.72&48.24&80.68&1.334 [1.325, 1.354]&0.938\\
+A & $16\times2$ &73.77&49.27&83.26&1.460 [1.438, 1.479]&0.941\\
+A & $32\times1$ &8.52&10.91&11.12&0.774 [0.764, 0.783]&0.771\\\midrule
+B & $2\times16$ &39.10&33.55&62.61&1.010 [0.999, 1.022]&0.869\\
+B & $16\times2$ &30.92&37.69&54.14&0.865 [0.859, 0.873]&0.721\\
+B & $32\times1$ &17.68&27.04&31.22&0.647 [0.641, 0.652]&0.657\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In Series~A, Separate leads on both multithreaded grids ($2\times16$ and $16\times2$) and trails on the single-thread grid ($32\times1$), tracking the reversal in its retry counts: on $2\times16$ it issues 146 SC probes per update (plus 148 relaxed hints) versus 229 SC probes for Retention, whereas on $32\times1$ it issues 34 SC probes (plus 36 hints) versus 27. Series~B illustrates why this pattern does not generalize from lane count alone: on $16\times2$ the ordering flips in favor of Retention, and because root contention, spare count, tag policy, and payload size all changed simultaneously, the reversal cannot be attributed specifically to backoff or warp divergence.
+
+Across Series~A grids, median Retention kernel times ranged from 37 to 564\,ms, and all 4,320 short launches, 315 extended launches (2,741,760 updates), and 309 warm-ups passed every integrity check. Although the device reported an active kernel timeout, each kernel used 64 registers per thread with zero reported spills and a static limit of 16 blocks per multiprocessor (which does not measure achieved occupancy, as each block occupies only a partial warp). Because neither block residency nor fair GPU scheduling follows from the SC model, and longer kernels still include tail drain alongside reduced launch overhead, these timing observations remain specific to this device.
+
+\section{Limitations and conclusion}
+The exact space overhead $\floor{\min(d,f)/T}$ stems from two obligations that a paused designated writer can exercise simultaneously: holding exclusive ownership of a prepared target while retaining a poised comparison against a displaced source identity. Temporary reader pins prevent any adaptive allocator from folding exhausted comparison identities onto reserved target slots. Our matching issuer-only protocol shows that this barrier is tight: allowing peers to recover an unpublishable target while preserving the issuer's comparison guard eliminates the extra slots, whereas eager cancellation of still-valid offers can cause livelock.
+
+The characterization is exact for shared payload slots under our direct-CAS contract, and does not attempt to minimize auxiliary control words, scan latency, or private copies. As the layout analysis and empirical sanity checks confirm, whenever a wider comparison tag fits in the root word ($T > f$), target retention already attains the baseline capacity $R+f+1$ with lower metadata and higher throughput on small records; early target release is advantageous primarily when comparison bits are genuinely scarce and payload records are large. The CPU and GPU measurements evaluate synthetic transforms on a single virtualized host and GPU, and do not establish application-level demand for narrow tags or multi-node scaling.
+
+\paragraph{Open problems and future work.}
+Three concrete theoretical and verification gaps remain open:
+\begin{enumerate}
+\item \emph{Exact capacity for revocable reads.} Theorem~\ref{thRelax} gives matching bounds for $d\ge f$ when $T=1$ or $T>f$. The bounds leave a gap for $d<f$ and also for $d\ge f$ when $1<T\le f$.
+\item \emph{End-to-end execution-level mechanization.} Extending the Lean~4 development beyond the guarded abstract state machine and per-peer scan models to a full refinement proof from the concrete pseudocode—including stopped issuers, delayed helpers, and lease reuse—remains open.
+\item \emph{Unbounded weak-memory verification.} Replacing our bounded GenMC RC11 checks and static PTX audit with an unbounded mechanized correctness proof under the C++20/RC11 and PTX memory models is a natural next step.
+\end{enumerate}
+
+\paragraph{Artifact availability.}
+The reproducibility archive at \url{https://github.com/IliyaJz/B2} contains the Lean~4.15.0 formalization and axiom-audit logs, the finite-state allocation witness, GenMC RC11 drivers and verification traces, C++20 and CUDA implementations, PTX audit outputs, raw CPU and GPU measurement logs, and scripts to regenerate all reported summaries.
+
+\appendix
+\section{Detailed Proof of the Lower Bound}\label{app:lower}
+This appendix gives the complete inductive proof of the lower bound in Theorem~\ref{thMixed}, spelling out the formal stage invariant, the solo-extension justification, and the exact simultaneous pause count at every transition.
+
+\subsection{Setup and stage invariant}
+First consider the full-designation case $d \ge f$. Because the baseline bound $M \ge R+f+1$ already holds by pinning $f$ successively displaced slots with temporary readers (Section~\ref{lower}), it suffices to derive a contradiction for every pool size of the form
+\[
+ M = R + f + k, \qquad 1 \le k \le \floor{f/T}.
+\]
+Set $K = kT$, so that $1 \le K \le f$. Fix one active root $q$ and let $Q_0$ denote the set of the other $R-1$ roots. The adversary invokes operations exclusively on $q$; because only a transform on a root may modify that root, every root in $Q_0$ retains its initial slot throughout the construction, and no publication on $q$ may ever install a slot in $Q_0$. Let $Z_0$ be the set of $R-1$ slots initially held by $Q_0$, and partition the remaining $M - (R-1) = f + 1 + k$ slots into a fixed target set $X$ of size $|X| = k$ and a complementary outside set $U$ of size $|U| = f + 1$. Note that $X$ contains exactly $K = kT$ distinct comparison identities $(x,b) \in X \times \{0,\dots,T-1\}$.
+
+Because the adversary runs only one active caller at a time while at most $f$ other calls are paused and all remaining clients are idle, system-wide progress guarantees that every solo continuation completes in finitely many steps (otherwise permanently halting the paused calls would yield an infinite execution with continuing work and no further responses). Whenever a temporary reader is resumed, it runs alone to completion before its client is reused; completing a reader may update allocator metadata, but it cannot modify any root, release any other reader's pin, or revoke any parked writer's reserved target.
+
+For each stage $i \in \{0, 1, \dots, K\}$, define the remaining pause budget $n_i = f - i \ge 0$. We construct a reachable configuration $\sigma_i$ satisfying the following \emph{stage invariant} $\mathcal{I}(i)$:
+\begin{enumerate}
+\item[\textup{(I1)}] \emph{Untouched roots.} Every root in $Q_0$ holds its initial slot in $Z_0$, and the current slot of $q$ lies in $X \cup U$.
+\item[\textup{(I2)}] \emph{Exact paused population.} Exactly $i$ designated writers are paused at their final pre-CAS cut on root $q$, and no other calls are pending (in particular, zero temporary readers are active).
+\item[\textup{(I3)}] \emph{Distinct displaced expectations in $X$.} Let $F_i \subseteq X \times \{0,\dots,T-1\}$ be the set of comparison identities expected by the $i$ parked writers. Then $|F_i| = i$, and the current comparison identity of $q$ is not in $F_i$.
+\item[\textup{(I4)}] \emph{Disjoint outside targets.} Let $Y_i \subseteq U$ be the set of prepared target slots retained by the $i$ parked writers. Then $|Y_i| = i$, and $Y_i$ does not contain the current slot of $q$.
+\item[\textup{(I5)}] \emph{Usable-slot bound.} Call a slot $x \in X$ \emph{usable} at stage $i$ if at least one of its $T$ comparison identities lies outside $F_i$, and let $X_i^{\mathrm{use}} \subseteq X$ be the set of usable slots in $X$, with $p_i = |X_i^{\mathrm{use}}|$. Then
+\[
+ p_i \le K - i \le f - i = n_i.
+\]
+\end{enumerate}
+
+\paragraph{Verification of \textup{(I5)} from \textup{(I3)}.}
+Each usable slot in $X_i^{\mathrm{use}}$ contributes at least one comparison identity in $(X \times \{0,\dots,T-1\}) \setminus F_i$. Because $|X \times \{0,\dots,T-1\}| = K$ and $|F_i| = i$, there are exactly $K - i$ identities outside $F_i$, so $p_i \le K - i$. Since $K = kT \le f$, we immediately obtain $K - i \le f - i = n_i$.
+
+\paragraph{Base case ($i = 0$).}
+In the initial configuration $\sigma_0$, no calls are pending, $F_0 = \emptyset$, and $Y_0 = \emptyset$. Thus \textup{(I1)}--\textup{(I4)} hold immediately, and \textup{(I5)} holds because $p_0 = k \le kT = K \le f = n_0$.
+
+\subsection{Inductive step: from stage \texorpdfstring{$i$}{i} to stage \texorpdfstring{$i+1$}{i+1}}
+Fix $i < K$ and suppose $\sigma_i$ satisfies $\mathcal{I}(i)$. Notice that since $i < K \le f$, the remaining pause budget satisfies $n_i = f - i \ge 1$. Moreover, because $|U| = f + 1$ and $|Y_i| = i$, the number of unreserved outside slots is $|U \setminus Y_i| = (f + 1) - i = n_i + 1$.
+
+\paragraph{Phase 1 (Forcing $q$ into $X$ and pause counting).}
+If the current slot of $q$ already lies in $X$, Phase~1 performs zero steps. Otherwise, $q$ holds a slot $u_0 \in U \setminus Y_i$. We execute a sequence of rounds $r = 0, 1, \dots, n_i$ while $q$ remains outside $X$:
+\begin{itemize}
+\item At the start of round $r < n_i$, the active root holds an outside slot $u_r \in U \setminus Y_i$ distinct from all previously pinned outside slots $\{u_0, \dots, u_{r-1}\}$. Pick an idle client, invoke a read on $q$, run it alone to its validated copy cut (pinning $u_r$), and pause it. The simultaneous pause count is now $i + (r + 1) \le i + n_i = f$. Because at least $(f+1) - f = 1$ client remains idle, pick an idle client and run a solo transform on $q$ to completion.
+\item Every slot in $Z_0$ is live on another root, every slot in $Y_i$ is exclusively reserved by a parked designated writer, and every slot in $\{u_0, \dots, u_r\}$ is pinned by a paused temporary reader (with $u_r$ also being the current slot of $q$). Consequently, the solo transform must install a slot outside $Z_0 \cup Y_i \cup \{u_0, \dots, u_r\}$. If it installs a slot in $X$, stop the loop; otherwise it installs a fresh outside slot $u_{r+1} \in U \setminus (Y_i \cup \{u_0, \dots, u_r\})$, advancing to round $r+1$.
+\item If the loop reaches $r = n_i$ without entering $X$, then $n_i$ distinct outside slots $\{u_0, \dots, u_{n_i - 1}\}$ are pinned by temporary readers and $q$ holds the single remaining unreserved outside slot $u_{n_i} \in U \setminus (Y_i \cup \{u_0, \dots, u_{n_i-1}\})$. At this point the simultaneous pause count is $i + n_i = f$, so one idle client remains available. Run one final solo transform on $q$ \emph{without} adding a new reader pin. Because a publication must install a different slot, this transform cannot choose $u_{n_i}$, cannot choose any slot in $Z_0 \cup Y_i$, and cannot choose any of the $n_i$ pinned slots $\{u_0, \dots, u_{n_i-1}\}$. Since $U = Y_i \cup \{u_0, \dots, u_{n_i}\}$, no slot in $U$ is legal, so $q$ must install a slot in $X$.
+\end{itemize}
+Once $q$ lies in $X$, resume all temporary readers one by one to completion. This returns the simultaneous pause count to $i$ while leaving $q$'s slot in $X$, all $i$ parked writers untouched, and \textup{(I1)}--\textup{(I5)} intact.
+
+\paragraph{Phase 2 (Forcing an outside target and pause counting).}
+At the end of Phase~1, $q$ holds a legal comparison identity $(x_1, b_1)$ with $x_1 \in X$. By Lemma~\ref{forbidden}, $(x_1, b_1) \notin F_i$, so $x_1 \in X_i^{\mathrm{use}}$ and hence $p_i = |X_i^{\mathrm{use}}| \ge 1$. Because $d \ge f$ and $i < K \le f$, at least one unparked designated client $w^*$ is idle; reserve $w^*$ for the probing loop below.
+
+We execute visits $v = 1, 2, \dots, p_i$ inside $X_i^{\mathrm{use}}$, maintaining the loop invariant that at the start of visit $v$: (a) $v-1$ distinct slots $\{x_1, \dots, x_{v-1}\} \subseteq X_i^{\mathrm{use}}$ are pinned by temporary readers; (b) the current slot $x_v$ of $q$ belongs to $X_i^{\mathrm{use}} \setminus \{x_1, \dots, x_{v-1}\}$; and (c) $w^*$ is idle.
+\begin{itemize}
+\item \emph{Adding a temporary pin (visits $v < p_i$).} If $v < p_i$, pick an idle client distinct from $w^*$, invoke a read on $q$, run it alone to its validated copy cut (pinning $x_v$), and pause it. Before running $w^*$, the simultaneous pause count is $i + v \le i + (p_i - 1) \le f - 1$ (using $p_i \le n_i = f - i$), so $w^*$ is guaranteed to be an idle client and its solo continuation must complete.
+\item \emph{Final visit without a new pin (visit $v = p_i$).} On visit $v = p_i$, do not add a new reader pin; the simultaneous pause count before running $w^*$ is $i + (p_i - 1) \le f - 1$.
+\item \emph{Probing with $w^*$.} Run a transform by $w^*$ on $q$ alone up to its final pre-CAS cut, where $w^*$ validates the current pair $h_v = (x_v, b_v)$ and prepares a target slot $y_v$ for its imminent strong CAS. Because this cut lies on a completing solo path, continuing $w^*$ immediately would legally publish $y_v$ on $q$. Therefore $y_v$ cannot belong to $Z_0 \cup Y_i$, cannot equal $x_v$, cannot belong to the pinned set $\{x_1, \dots, x_{v-1}\}$, and by Lemma~\ref{forbidden} cannot belong to $X \setminus X_i^{\mathrm{use}}$ (every identity of every slot in $X \setminus X_i^{\mathrm{use}}$ is already in $F_i$, so no legal publication can install such a slot).
+\item \emph{Branching on $y_v$.} If $y_v \in X$, then necessarily $y_v \in X_i^{\mathrm{use}} \setminus \{x_1, \dots, x_v\}$, which is only possible when $v < p_i$. In this case, let $w^*$ complete its solo path (installing $y_v$ as the next slot $x_{v+1}$ of $q$ and returning to idle) and proceed to visit $v+1$. Notice that when $v = p_i$, the set $X_i^{\mathrm{use}} \setminus \{x_1, \dots, x_{p_i}\}$ is empty, so $y_{p_i}$ \emph{must} lie in $U \setminus Y_i$.
+\end{itemize}
+Hence the probing loop terminates at some visit $v^* \le p_i$ with $w^*$ poised at its pre-CAS cut, expecting $h^* = (x_{v^*}, b_{v^*}) \notin F_i$ with $x_{v^*} \in X$, and retaining a target $y^* \in U \setminus Y_i$.
+
+\paragraph{Parking, reader release, and displacement.}
+Pause $w^*$ at this cut. Let $r^* = \min(v^*, p_i - 1)$ be the number of active temporary readers at the moment $w^*$ is parked. The peak simultaneous pause count across the entire stage transition occurs at this instant and satisfies
+\[
+ i + r^* + 1 \le i + (p_i - 1) + 1 = i + p_i \le i + n_i = f,
+\]
+using \textup{(I5)}. Next, resume all $r^*$ temporary readers one by one to completion. This reduces the simultaneous pause count to $i + 1 \le K \le f$, leaving at least one idle client available. Invoke a solo transform on $q$ by an idle client and run it to completion. Because $w^*$ is designated, its target $y^*$ remains reserved throughout; the mover therefore displaces $h^*$ from $q$ to a new slot outside $Z_0 \cup Y_i \cup \{y^*\}$. Setting $F_{i+1} = F_i \cup \{h^*\}$ and $Y_{i+1} = Y_i \cup \{y^*\}$ yields a configuration $\sigma_{i+1}$ satisfying \textup{(I1)}--\textup{(I4)}, and hence \textup{(I5)} as proved above.
+
+\subsection{Final contradiction and mixed-population reduction}
+Iterating the inductive step $K$ times produces $\sigma_K$ satisfying $\mathcal{I}(K)$. At stage $i = K$, we have $|F_K| = K = kT$, so every comparison identity in $X \times \{0,\dots,T-1\}$ is forbidden and $p_K = 0$. By \textup{(I3)}, the current identity of $q$ in $\sigma_K$ cannot lie in $F_K$, so $q$ must currently hold an outside slot in $U \setminus Y_K$. Now execute Phase~1 one final time from $\sigma_K$: the remaining pause budget is $n_K = f - K \ge 0$, the number of unreserved outside slots is $|U \setminus Y_K| = n_K + 1$, and after at most $n_K$ temporary reader pins (reaching a peak pause count of $K + n_K = f$), the final unpinned solo transform has zero legal slots in $Z_0 \cup U$ and must therefore install a slot in $X$. Yet every comparison identity in $X \times \{0,\dots,T-1\}$ belongs to $F_K$ and is forbidden by Lemma~\ref{forbidden}, a contradiction. Hence $M \ge R + f + 1 + \floor{f/T}$ whenever $d \ge f$.
+
+Finally, suppose $d < f$. If $d < T$, then $\floor{\min(d,f)/T} = 0$ and the baseline bound $M \ge R + f + 1$ already matches Theorem~\ref{thMixed}. If $d \ge T$, fix any $M = R + f + k$ with $1 \le k \le \floor{d/T}$. Choose $f - d$ nondesignated clients and repeat the baseline reader-pinning step $f - d$ times on root $q$: pin the current slot of $q$ with a nondesignated reader and displace it with a solo transform, keeping all $f - d$ readers permanently paused. Because each mover must avoid all earlier pins and $Z_0$, this permanently removes $f - d$ distinct slots from circulation while consuming $f - d$ units of the stop budget. What remains is an effective pool of $M - (f - d) = R + d + k$ unpinned slots, a remaining pause budget of $d$, all $d$ designated clients still idle, and at least one additional idle client (since $B \ge f + 1$ implies $(f+1) - (f-d) = d + 1$ remaining clients). Running the full-designation construction above on the unpinned pool with $d$ in place of $f$ (using the remaining $d+1$ clients for all mover, temporary-reader, and designated-probe roles) produces the same contradiction, establishing $M \ge R + f + 1 + \floor{\min(d,f)/T}$ for all $0 \le d \le B$.\qed
+
+\section*{Declaration of generative AI use}
+During the preparation of this work, the author used OpenAI Codex (GPT-6.3 Astra) and Google Gemini (Gemini 4 Neon) for literature search, proof structuring, Lean~4 formalization assistance, experimental harness scripting, and manuscript editing. The author takes responsibility for the content of the manuscript.
+
+\begin{thebibliography}{99}
+\raggedright
+\bibitem{boost} Boost.Lockfree, \href{https://www.boost.org/doc/libs/latest/doc/html/lockfree/rationale.html}{\emph{Rationale}}, section on ABA prevention.
+\bibitem{nvidia_cuda} NVIDIA, \href{https://docs.nvidia.com/cuda/archive/11.5.1/pdf/CUDA_C_Programming_Guide.pdf}{\emph{CUDA C++ Programming Guide}}, release 11.5.1, 2021. See Memory Fence Functions and Atomic Functions.
+\bibitem{peterson} G. L. Peterson, Concurrent reading while writing. \emph{ACM Trans. Program. Lang. Syst.} 5(1), 46--55, 1983.
+\bibitem{simpson90} H. R. Simpson, Four-slot fully asynchronous communication mechanism. \emph{IEE Proc. E (Computers and Digital Techniques)} 137(1), 17--30, 1990.
+\bibitem{chen97} J. Chen and A. Burns, \href{https://www.cs.york.ac.uk/rts/publications/Chen1997.html}{A three-slot asynchronous reader/writer mechanism for multiprocessor real-time systems}. University of York, YCS-286, 1997.
+\bibitem{berger} A. Berger, I. Keidar and A. Spiegelman, \href{https://doi.org/10.4230/LIPIcs.DISC.2018.11}{Integrated bounds for disintegrated storage}. \emph{DISC}, article 11, 2018.
+\bibitem{weiyavari26} Y. Wei and Y. Yavari, \href{https://doi.org/10.4230/LIPIcs.DISC.2026.49}{Upper and lower bounds on the space complexity of multi-word single-writer registers}. \emph{DISC}, 49:1--49:16, 2026.
+\bibitem{bigatomics} D. Anderson, G. E. Blelloch and S. Jayanti, Big atomics and fast hash tables. \emph{PPoPP}, 2025. Preprint titled \href{https://arxiv.org/abs/2501.07503}{\emph{Big Atomics}}.
+\bibitem{herlihy90} M. P. Herlihy and J. M. Wing, Linearizability: A correctness condition for concurrent objects. \emph{ACM Trans. Program. Lang. Syst.} 12(3), 463--492, 1990.
+\bibitem{moir97} M. Moir, Practical implementations of non-blocking synchronization primitives. \emph{Proc. 16th ACM PODC}, 219--228, 1997.
+\bibitem{jayanti} P. Jayanti and S. Petrovic, \href{https://digitalcommons.dartmouth.edu/cs_tr/258/}{Efficient wait-free implementation of multiword LL/SC variables}. \emph{ICDCS}, 2005. Technical report TR2004-523, 2004.
+\bibitem{wei} G. E. Blelloch and Y. Wei, \href{https://doi.org/10.4230/LIPIcs.DISC.2020.5}{LL/SC and atomic copy: Constant time, space efficient implementations using only pointer-width CAS}. \emph{DISC}, article 5, 2020.
+\bibitem{naderi24} F. Naderi-Semiromi and P. Woelfel, \href{https://doi.org/10.1145/3662158.3662800}{Strongly linearizable LL/SC from CAS}. \emph{Proc. 43rd ACM PODC}, 443--453, 2024.
+\bibitem{bhw26} D. Bencivenga, H. Habashi and P. Woelfel, \href{https://doi.org/10.4230/LIPIcs.DISC.2026.12}{Efficient randomized LL/SC that preserves history independence}. \emph{DISC}, 12:1--12:24, 2026.
+\bibitem{fich04} F. Fich, D. Hendler and N. Shavit, On the inherent weakness of conditional synchronization primitives. \emph{Distributed Computing} 18(4), 267--277, 2006 (conference version: \emph{PODC}, 2004).
+\bibitem{agw14} Z. Aghazadeh, W. Golab and P. Woelfel, Making objects writable. \emph{Proc. 33rd ACM PODC}, 385--395, 2014.
+\bibitem{aba} Z. Aghazadeh and P. Woelfel, \href{https://arxiv.org/abs/1507.02722}{On the time and space complexity of ABA prevention and detection}. \emph{PODC}, 2015.
+\bibitem{michael04} M. M. Michael, \href{https://research.ibm.com/publications/hazard-pointers-safe-memory-reclamation-for-lock-free-objects}{Hazard pointers: Safe memory reclamation for lock-free objects}. \emph{IEEE Trans. Parallel Distrib. Syst.} 15(6), 491--504, 2004.
+\bibitem{herlihy05} M. Herlihy, V. Luchangco, P. Martin and M. Moir, Nonblocking memory management support for dynamic-sized data structures. \emph{ACM Trans. Comput. Syst.} 23(2), 146--196, 2005.
+\bibitem{mckenney98} P. E. McKenney and J. D. Slingwine, Read-copy update: Using execution history to solve concurrency problems. \emph{Proc. PDCS}, 509--518, 1998.
+\bibitem{fraser04} K. Fraser, Practical lock-freedom. Ph.D. dissertation, University of Cambridge, Tech. Rep. UCAM-CL-TR-579, 2004.
+\bibitem{hart07} T. E. Hart, P. E. McKenney, A. D. Brown and J. Walpole, Performance of memory reclamation for lockless synchronization. \emph{J. Parallel Distrib. Comput.} 67(12), 1270--1285, 2007.
+\bibitem{brown15} T. Brown, Reclaiming memory for lock-free data structures: There has to be a better way. \emph{Proc. 34th ACM PODC}, 261--270, 2015.
+\bibitem{singh21} A. Singh, T. Brown and A. Mashtizadeh, NBR: Neutralization based reclamation. \emph{Proc. 26th ACM PPoPP}, 175--190, 2021.
+\bibitem{ramalhete17} P. Ramalhete and A. Correia, Brief announcement: Hazard Eras---non-blocking memory reclamation. \emph{Proc. 29th ACM SPAA}, 367--369, 2017.
+\bibitem{wen18} H. Wen, J. Izraelevitz, W. Cai, H. A. Beadle and M. L. Scott, Interval-based memory reclamation. \emph{Proc. 23rd ACM PPoPP}, 1--13, 2018.
+\bibitem{nikolaev20} R. Nikolaev and B. Ravindran, Universal wait-free memory reclamation. \emph{Proc. 25th ACM PPoPP}, 130--143, 2020.
+\bibitem{sheffi21} G. Sheffi, M. Herlihy and E. Petrank, VBR: Version based reclamation. \emph{Proc. 35th DISC}, 35:1--35:18, 2021.
+\bibitem{nikolaev24} R. Nikolaev and B. Ravindran, \href{https://doi.org/10.1145/3658851}{A family of fast and memory efficient lock- and wait-free reclamation}. \emph{Proc. ACM Program. Lang.} 8(PLDI), article 235, 2024.
+\bibitem{singh25} A. Singh and T. Brown, Publish on ping: A better way to publish reservations in memory reclamation for concurrent data structures. \emph{Proc. 30th ACM PPoPP}, 2025.
+\bibitem{arovi25} M. A. H. Arovi and R. Nikolaev, RRR-SMR: Reduce, reuse, recycle: Better methods for practical lock-free data structures. \emph{Proc. ACM Program. Lang.} (PLDI), 2025.
+\bibitem{vm} N. Ben-David, G. E. Blelloch, Y. Sun and Y. Wei, Multiversion concurrency with bounded delay and precise garbage collection. \href{https://arxiv.org/abs/1803.08617}{arXiv:1803.08617}, 2018.
+\bibitem{mv} N. Ben-David, G. E. Blelloch, P. Fatourou, E. Ruppert, Y. Sun and Y. Wei, Space and time bounded multiversion garbage collection. \href{https://arxiv.org/abs/2108.02775}{arXiv:2108.02775}, 2021.
+\bibitem{arbel17} M. Arbel-Raviv and T. Brown, \href{https://doi.org/10.4230/LIPIcs.DISC.2017.4}{Reuse, don't recycle: Transforming lock-free algorithms that throw away descriptors}. \emph{DISC}, article 4, 2017.
+\bibitem{lamport79} L. Lamport, \href{https://lamport.azurewebsites.net/pubs/lamport-how-to-make.pdf}{How to make a multiprocessor computer that correctly executes multiprocess programs}. \emph{IEEE Trans. Computers} 28(9), 690--691, 1979.
+\bibitem{cpp} ISO/IEC 14882:2020, \emph{Programming Languages---C++}, 2020, [intro.races], [atomics.order], [atomics.fences].
+\bibitem{p0668} ISO/IEC JTC1/SC22/WG21, \emph{Revising the C++ Memory Model}, P0668R5, 2018.
+\bibitem{batty11} M. Batty, S. Owens, S. Sarkar, P. Sewell and T. Weber, Mathematizing C++ concurrency. \emph{Proc. ACM POPL}, 55--66, 2011.
+\bibitem{lahav17} O. Lahav, V. Vafeiadis, J. Kang, C.-K. Hur and D. Dreyer, Repairing sequential consistency in C/C++11. \emph{Proc. ACM PLDI}, 618--632, 2017.
+\bibitem{boehm12} H.-J. Boehm, \href{https://research.google/pubs/can-seqlocks-get-along-with-programming-language-memory-models/}{Can seqlocks get along with programming language memory models?} \emph{MSPC}, 2012.
+\bibitem{p1478} H.-J. Boehm, \href{https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2022/p1478r7.html}{Byte-wise atomic memcpy}. WG21 proposal P1478R7, 2022.
+\bibitem{alglave15} J. Alglave, M. Batty, A. F. Donaldson, G. Gopalakrishnan, J. Ketema, D. Poetzl, T. Sorensen and J. Wickerson, GPU concurrency: Weak behaviours and programming assumptions. \emph{Proc. 20th ACM ASPLOS}, 577--591, 2015.
+\bibitem{lustig19} D. Lustig, S. Sahasrabuddhe and O. Giroux, A formal analysis of the NVIDIA PTX memory consistency model. \emph{Proc. 24th ACM ASPLOS}, 257--270, 2019.
+\bibitem{ptxmap} NVIDIA, \href{https://docs.nvidia.com/cuda/ptx-writers-guide-to-interoperability/index.html}{\emph{PTX Writer's Guide to Interoperability}}, mapping of atomic operations to PTX.
+\bibitem{moura21} L. de Moura and S. Ullrich, The Lean~4 theorem prover and programming language. \emph{Proc. CADE-28}, 625--635, 2021.
+\bibitem{kokologiannakis21} M. Kokologiannakis and V. Vafeiadis, GenMC: A model checker for weak memory models. \emph{Proc. CAV}, 427--440, 2021.
+\bibitem{golovin25} P. Golovin, M. Kokologiannakis and V. Vafeiadis, RELINCHE: Automatically checking linearizability under relaxed memory consistency. \emph{Proc. ACM Program. Lang.} (POPL), 2025.
+\bibitem{jung25} J. Jung, S. Park, J. Lee, J. Yeon and J. Kang, Verifying general-purpose RCU for reclamation in relaxed memory separation logic. \emph{Proc. ACM Program. Lang.} (PLDI), 2025.
+\end{thebibliography}
+
+\end{document}

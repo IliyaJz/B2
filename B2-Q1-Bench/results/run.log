@@ -1,0 +1,16 @@
++ set -eu
++ mkdir -p results
++ for width in 64 32
++ flags=
++ '[' 64 = 32 ']'
++ g++ -std=c++20 -pthread -O3 -march=native -I../B2-Stage-2D/cpp paired.cpp -o /tmp/b2paired.18933
++ /tmp/b2paired.18933
++ rm /tmp/b2paired.18933
++ for width in 64 32
++ flags=
++ '[' 32 = 32 ']'
++ flags=-DB2_PACKED32
++ g++ -std=c++20 -pthread -O3 -march=native -I../B2-Stage-2D/cpp -DB2_PACKED32 paired.cpp -o /tmp/b2paired.18933
++ /tmp/b2paired.18933
++ rm /tmp/b2paired.18933
++ python3 summarize_paired.py

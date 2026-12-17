@@ -1,0 +1,6 @@
+name = "B2Stage2B"
+version = "0.1.0"
+defaultTargets = ["B2"]
+
+[[lean_lib]]
+name = "B2"

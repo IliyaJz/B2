@@ -1,0 +1,31 @@
+=== B2 Stage 2C — Axiomatic C++20/RC11 Litmus Model Checker ===
+Python: 3.10.12 (Linux-6.18.54.1-microsoft-standard-WSL2-x86_64-with-glibc2.35)
+
+--- Step 0: Tool Semantics Validation (7 Canonical C++20/RC11 Litmus Tests) ---
+  [PASS] VAL-01-MP-rlx            | ALLOWED   | consistent=   4 | bad=  1
+  [PASS] VAL-02-MP-rel-acq        | FORBIDDEN | consistent=   3 | bad=  0
+  [PASS] VAL-03-MP-fences         | FORBIDDEN | consistent=   3 | bad=  0
+  [PASS] VAL-04-SB-rlx            | ALLOWED   | consistent=   4 | bad=  1
+  [PASS] VAL-05-SB-sc-fences      | FORBIDDEN | consistent=   3 | bad=  0
+  [PASS] VAL-06-IRIW-sc           | FORBIDDEN | consistent=  15 | bad=  0
+  [PASS] VAL-07-CoRR              | FORBIDDEN | consistent=   3 | bad=  0
+VALIDATION PASSED: All 7 canonical C++20/RC11 litmus tests match specification.
+
+--- Step 1: B2 Stage 2C Protocol, Negative Controls & Combined pass (14 Litmus Tests) ---
+  [PASS] B2-01-two-fence-scan-safe                    | FORBIDDEN | consistent=    3 | bad=   0
+  [PASS] B2-02-two-fence-scan-no-J-mutant             | ALLOWED   | consistent=    4 | bad=   2
+  [PASS] B2-03-filtered-predecessor-safe              | FORBIDDEN | consistent=    3 | bad=   0
+  [PASS] B2-04-filtered-predecessor-early-placement-mutant | ALLOWED   | consistent=    4 | bad=   1
+  [PASS] B2-05a-stale-busy-control-double-rlx         | ALLOWED   | consistent=   32 | bad=   1
+  [PASS] B2-05b-sc-probe-breaks-stale-busy            | FORBIDDEN | consistent=   14 | bad=   0
+  [PASS] B2-06a-stale-helper-safe                     | FORBIDDEN | consistent=   10 | bad=   0
+  [PASS] B2-06b-stale-helper-label-reuse-mutant       | ALLOWED   | consistent=    4 | bad=   1
+  [PASS] B2-07-cross-root-ownership-transfer          | FORBIDDEN | consistent=    1 | bad=   0
+  [PASS] B2-08a-cancel-to-overwrite-safe              | FORBIDDEN | consistent=    4 | bad=   0
+  [PASS] B2-08b-relaxed-cancellation-rmw              | FORBIDDEN | consistent=    4 | bad=   0
+  [PASS] B2-09a-appendixA-combined-safe               | FORBIDDEN | consistent=    3 | bad=   0
+  [PASS] B2-09b-appendixA-no-G-mutant                 | ALLOWED   | consistent=    5 | bad=   1
+  [PASS] B2-09c-appendixA-with-G-forces-order         | FORBIDDEN | consistent=    5 | bad=   0
+
+Saved full solver results and witnesses to evidence/litmus_results.json
+ALL 21 LITMUS CHECKS (7 VALIDATION + 14 B2/COMBINED PASS) PASSED.

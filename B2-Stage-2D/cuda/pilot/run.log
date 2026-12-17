@@ -1,0 +1,49 @@
++ nvidia-smi --query-gpu=name,driver_version,compute_cap,memory.total --format=csv
+name, driver_version, compute_cap, memory.total [MiB]
+NVIDIA GeForce RTX 3050, 610.62, 8.6, 8192 MiB
++ nvcc --version
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2021 NVIDIA Corporation
+Built on Thu_Nov_18_09:45:30_PST_2021
+Cuda compilation tools, release 11.5, V11.5.119
+Build cuda_11.5.r11.5/compiler.30672275_0
++ g++-10 --version
+g++-10 (Ubuntu 10.5.0-1ubuntu1~22.04.3) 10.5.0
+Copyright (C) 2020 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
++ opts=(-ccbin g++-10 -O3 -std=c++17 -arch=sm_86)
++ nvcc -ccbin g++-10 -O3 -std=c++17 -arch=sm_86 -ptx b2_gpu_kernels.cu -o logs/kernel.ptx
++ python3 audit_ptx.py logs/kernel.ptx logs/audit.json
+{
+  "ptx_file": "logs/kernel.ptx",
+  "counts": {
+    "fence_sc_gpu": 99,
+    "ld_acquire_gpu": 28,
+    "ld_relaxed_gpu": 16,
+    "st_release_gpu": 28,
+    "atom_cas_gpu": 16,
+    "packed_load": 5,
+    "packed_cas": 2,
+    "ordinary_ld_global": 34,
+    "ordinary_st_global": 45,
+    "cta_only_leaks": 0
+  },
+  "pass": true
+}
+PTX AUDIT PASS
+++ mktemp
++ bin=/tmp/tmp.w7G2SbKp52
++ trap 'rm -f "$bin"' EXIT
++ nvcc -ccbin g++-10 -O3 -std=c++17 -arch=sm_86 -Xptxas=-v b2_gpu_kernels.cu -o /tmp/tmp.w7G2SbKp52
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z19b2_transform_kernelN6b2_gpu11DeviceStateE' for 'sm_86'
+ptxas info    : Function properties for _Z19b2_transform_kernelN6b2_gpu11DeviceStateE
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, 552 bytes cmem[0]
++ /tmp/tmp.w7G2SbKp52 logs/raw.csv
+GPU: NVIDIA GeForce RTX 3050 (SM 8.6, SMs=20, occupancy_blocks_per_sm_32t=16)
+kernelExecTimeoutEnabled=1 maxThreadsPerSM=1536
+Terminated
++ rm -f /tmp/tmp.w7G2SbKp52

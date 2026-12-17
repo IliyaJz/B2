@@ -1,0 +1,16 @@
+case,expected,observed,exit
+01,clean,clean,0
+02,race,race,42
+03,clean,clean,0
+04,assertion,assertion,42
+05a,assertion,assertion,42
+05b,clean,clean,0
+06a,clean,clean,0
+06b,assertion,assertion,42
+07,clean,clean,0
+08a,clean,clean,0
+08b,clean,clean,0
+08c,race,race,42
+09a,clean,clean,0
+09b,assertion,assertion,42
+09c,clean,clean,0

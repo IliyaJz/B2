@@ -1,0 +1,16 @@
+{
+  "ptx_file": "logs/kernel.ptx",
+  "counts": {
+    "fence_sc_gpu": 127,
+    "ld_acquire_gpu": 28,
+    "ld_relaxed_gpu": 16,
+    "st_release_gpu": 28,
+    "atom_cas_gpu": 16,
+    "packed_load": 5,
+    "packed_cas": 2,
+    "ordinary_ld_global": 34,
+    "ordinary_st_global": 45,
+    "cta_only_leaks": 0
+  },
+  "pass": true
+}

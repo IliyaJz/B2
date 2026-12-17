@@ -1,0 +1,6 @@
+name = "B2Stage2C"
+version = "0.1.0"
+defaultTargets = ["WeakMemory"]
+
+[[lean_lib]]
+name = "WeakMemory"

@@ -1,0 +1,16 @@
++ for flags in '' -DB2_EAGER_NEGATIVE_CONTROL
++ g++ -O3 -std=c++20 -pthread -I../B2-Stage-2D/cpp schedule.cpp -o /tmp/schedule.16267
++ timeout 20 /tmp/schedule.16267
+compact_offer paused=0 posts_before_release=2 retries=1 final=3
+compact_offer paused=1 posts_before_release=1 retries=1 final=10002
+combined_appendix_a paused=0 posts_before_release=2 retries=1 final=3
+combined_appendix_a paused=1 posts_before_release=1 retries=1 final=10002
++ rm /tmp/schedule.16267
++ for flags in '' -DB2_EAGER_NEGATIVE_CONTROL
++ g++ -O3 -std=c++20 -pthread -I../B2-Stage-2D/cpp -DB2_EAGER_NEGATIVE_CONTROL schedule.cpp -o /tmp/schedule.16267
++ timeout 20 /tmp/schedule.16267
+compact_offer paused=0 posts_before_release=1000 retries=999 final=3
+compact_offer paused=1 posts_before_release=1 retries=1 final=10002
+combined_appendix_a paused=0 posts_before_release=1000 retries=999 final=3
+combined_appendix_a paused=1 posts_before_release=1 retries=1 final=10002
++ rm /tmp/schedule.16267

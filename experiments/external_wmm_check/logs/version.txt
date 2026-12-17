@@ -1,0 +1,7 @@
+GenMC (https://plv.mpi-sws.org/genmc):
+  GenMC v0.12.0 (commit #3438dd2)
+  Built with LLVM 14.0.0 (Release)
+Ubuntu clang version 14.0.0-1ubuntu1.1
+Target: x86_64-pc-linux-gnu
+Thread model: posix
+InstalledDir: [private install path omitted]

@@ -1,0 +1,26 @@
+=== Toolchain Check ===
+Lean (version 4.15.0, x86_64-unknown-linux-gnu, commit 11651562caae, Release)
+Lake version 5.0.0-1165156 (Lean version 4.15.0)
+lean-toolchain: leanprover/lean4:v4.15.0
+
+=== Clean Build (lake clean && lake build) ===
+✔ [2/11] Built B2.Arithmetic
+✔ [3/11] Built B2.Protocol
+✔ [4/11] Built B2.RetentionConcrete
+✔ [5/11] Built B2.OfferConcrete
+✔ [6/11] Built B2.LowerBound
+✔ [7/11] Built B2.Cuts
+✔ [8/11] Built B2.Safety
+✔ [9/11] Built B2.Progress
+✔ [10/11] Built B2
+Build completed successfully.
+
+=== Axiom Audit (B2/AxiomAudit.lean) ===
+
+=== Checking Zero sorryAx / Zero Custom Axioms ===
+PASS: Verified all 40 theorem dependencies.
+
+=== Checking for custom axiom and opaque declarations ===
+PASS: No custom axiom or opaque declarations.
+
+=== STAGE 2B VERIFICATION COMPLETE: ALL CHECKS PASSED ===

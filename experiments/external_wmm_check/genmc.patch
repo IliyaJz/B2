@@ -1,0 +1,109 @@
+diff --git a/src/ExecutionGraph/Consistency/IMMChecker.cpp b/src/ExecutionGraph/Consistency/IMMChecker.cpp
+index 568e1d8..649118b 100644
+--- a/src/ExecutionGraph/Consistency/IMMChecker.cpp
++++ b/src/ExecutionGraph/Consistency/IMMChecker.cpp
+@@ -1063,7 +1063,7 @@ auto IMMChecker::getCoherentPlacings(WriteLabel *wLab) -> std::vector<EventLabel
+ 	/* Otherwise, we calculate the full range and add the store */
+ 	auto rangeBegin = splitLocMOBefore(wLab);
+ 	auto rangeEnd = (isDepTracking()) ? splitLocMOAfter(wLab) : g.co_end(wLab->getAddr());
+-	auto cos = llvm::iterator_range(rangeBegin, rangeEnd) |
++	auto coRange = llvm::iterator_range(rangeBegin, rangeEnd); auto cos = coRange |
+ 		   std::views::filter([&](auto &sLab) { return !sLab.isRMW(); }) |
+ 		   std::views::transform([&](auto &sLab) {
+ 			   auto *pLab = g.co_imm_pred(&sLab);
+diff --git a/src/ExecutionGraph/Consistency/RAChecker.cpp b/src/ExecutionGraph/Consistency/RAChecker.cpp
+index b644e95..90c6933 100644
+--- a/src/ExecutionGraph/Consistency/RAChecker.cpp
++++ b/src/ExecutionGraph/Consistency/RAChecker.cpp
+@@ -1124,7 +1124,7 @@ auto RAChecker::getCoherentPlacings(WriteLabel *wLab) -> std::vector<EventLabel
+ 	/* Otherwise, we calculate the full range and add the store */
+ 	auto rangeBegin = splitLocMOBefore(wLab);
+ 	auto rangeEnd = (isDepTracking()) ? splitLocMOAfter(wLab) : g.co_end(wLab->getAddr());
+-	auto cos = llvm::iterator_range(rangeBegin, rangeEnd) |
++	auto coRange = llvm::iterator_range(rangeBegin, rangeEnd); auto cos = coRange |
+ 		   std::views::filter([&](auto &sLab) { return !sLab.isRMW(); }) |
+ 		   std::views::transform([&](auto &sLab) {
+ 			   auto *pLab = g.co_imm_pred(&sLab);
+diff --git a/src/ExecutionGraph/Consistency/RC11Checker.cpp b/src/ExecutionGraph/Consistency/RC11Checker.cpp
+index 84d6fd8..1b64775 100644
+--- a/src/ExecutionGraph/Consistency/RC11Checker.cpp
++++ b/src/ExecutionGraph/Consistency/RC11Checker.cpp
+@@ -1085,7 +1085,7 @@ auto RC11Checker::getCoherentPlacings(WriteLabel *wLab) -> std::vector<EventLabe
+ 	/* Otherwise, we calculate the full range and add the store */
+ 	auto rangeBegin = splitLocMOBefore(wLab);
+ 	auto rangeEnd = (isDepTracking()) ? splitLocMOAfter(wLab) : g.co_end(wLab->getAddr());
+-	auto cos = llvm::iterator_range(rangeBegin, rangeEnd) |
++	auto coRange = llvm::iterator_range(rangeBegin, rangeEnd); auto cos = coRange |
+ 		   std::views::filter([&](auto &sLab) { return !sLab.isRMW(); }) |
+ 		   std::views::transform([&](auto &sLab) {
+ 			   auto *pLab = g.co_imm_pred(&sLab);
+diff --git a/src/ExecutionGraph/Consistency/SCChecker.cpp b/src/ExecutionGraph/Consistency/SCChecker.cpp
+index 04c49a6..ab0c492 100644
+--- a/src/ExecutionGraph/Consistency/SCChecker.cpp
++++ b/src/ExecutionGraph/Consistency/SCChecker.cpp
+@@ -614,7 +614,7 @@ auto SCChecker::getCoherentPlacings(WriteLabel *wLab) -> std::vector<EventLabel
+ 	/* Otherwise, we calculate the full range and add the store */
+ 	auto rangeBegin = splitLocMOBefore(wLab);
+ 	auto rangeEnd = (isDepTracking()) ? splitLocMOAfter(wLab) : g.co_end(wLab->getAddr());
+-	auto cos = llvm::iterator_range(rangeBegin, rangeEnd) |
++	auto coRange = llvm::iterator_range(rangeBegin, rangeEnd); auto cos = coRange |
+ 		   std::views::filter([&](auto &sLab) { return !sLab.isRMW(); }) |
+ 		   std::views::transform([&](auto &sLab) {
+ 			   auto *pLab = g.co_imm_pred(&sLab);
+diff --git a/src/ExecutionGraph/Consistency/TSOChecker.cpp b/src/ExecutionGraph/Consistency/TSOChecker.cpp
+index 66f5de1..da850b9 100644
+--- a/src/ExecutionGraph/Consistency/TSOChecker.cpp
++++ b/src/ExecutionGraph/Consistency/TSOChecker.cpp
+@@ -614,7 +614,7 @@ auto TSOChecker::getCoherentPlacings(WriteLabel *wLab) -> std::vector<EventLabel
+ 	/* Otherwise, we calculate the full range and add the store */
+ 	auto rangeBegin = splitLocMOBefore(wLab);
+ 	auto rangeEnd = (isDepTracking()) ? splitLocMOAfter(wLab) : g.co_end(wLab->getAddr());
+-	auto cos = llvm::iterator_range(rangeBegin, rangeEnd) |
++	auto coRange = llvm::iterator_range(rangeBegin, rangeEnd); auto cos = coRange |
+ 		   std::views::filter([&](auto &sLab) { return !sLab.isRMW(); }) |
+ 		   std::views::transform([&](auto &sLab) {
+ 			   auto *pLab = g.co_imm_pred(&sLab);
+diff --git a/src/Static/Transforms/BarrierResultCheckerPass.hpp b/src/Static/Transforms/BarrierResultCheckerPass.hpp
+index 3caf646..889832a 100644
+--- a/src/Static/Transforms/BarrierResultCheckerPass.hpp
++++ b/src/Static/Transforms/BarrierResultCheckerPass.hpp
+@@ -1,3 +1,4 @@
++#include <optional>
+ /*
+  * GenMC -- Generic Model Checking.
+  *
+diff --git a/src/Static/Transforms/SpinAssumePass.cpp b/src/Static/Transforms/SpinAssumePass.cpp
+index 703b2fd..cedc439 100644
+--- a/src/Static/Transforms/SpinAssumePass.cpp
++++ b/src/Static/Transforms/SpinAssumePass.cpp
+@@ -695,7 +695,7 @@ auto SpinAssumePass::run(Module &M, ModuleAnalysisManager &MAM) -> PreservedAnal
+ 	auto modified = false;
+ 	for (auto &F : M | std::views::filter([&](auto &F) { return !F.isDeclaration(); })) {
+ 		auto &LI = FAM.getResult<LoopAnalysis>(F);
+-		for (auto &L : std::views::reverse(LI.getLoopsInPreorder())) {
++		auto loops = LI.getLoopsInPreorder(); for (auto &L : std::views::reverse(loops)) {
+ 			modified |= checkLoop(L, MAM, markStarts_);
+ 		}
+ 	}
+diff --git a/src/Verification/Relinche/Specification.hpp b/src/Verification/Relinche/Specification.hpp
+index 3fdc5cd..e867d3b 100644
+--- a/src/Verification/Relinche/Specification.hpp
++++ b/src/Verification/Relinche/Specification.hpp
+@@ -74,7 +74,7 @@ public:
+ 	/** Iterate over <obs', <lins, hints>> pairs where obs' refines obs */
+ 	[[nodiscard]] auto refined_observations(const Observation &obs) const
+ 	{
+-		return llvm::make_range(data_.equal_range(obs)) |
++		auto [first, last] = data_.equal_range(obs); return std::ranges::subrange(first, last) |
+ 		       std::views::filter([&](auto &kv) { return kv.first.isRefinedBy(obs); });
+ 	}
+ 
+diff --git a/src/Verification/Scheduler.hpp b/src/Verification/Scheduler.hpp
+index 72607f0..a90b281 100644
+--- a/src/Verification/Scheduler.hpp
++++ b/src/Verification/Scheduler.hpp
+@@ -1,3 +1,4 @@
++#include <span>
+ /*
+  * GenMC -- Generic Model Checking.
+  *
