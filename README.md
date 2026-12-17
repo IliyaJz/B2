@@ -1,13 +1,13 @@
 # What Does a Paused Writer Cost?
 
 **Exact Space Bounds for Direct CAS Publication**  
-Iliya Jafarizadeh · University of Tehran · v1.0.0-rc.1
+Iliya Jafarizadeh · University of Tehran
 
 [Read the manuscript](paper/B2.pdf) · [LaTeX source](paper/B2.tex) · [Citation metadata](CITATION.cff)
 
-This release candidate includes the manuscript, research code and supporting evidence. The proof concerns sequential consistency. The experiments cover specific configurations and the weak-memory checks are bounded.
+This repository includes the manuscript, research code and supporting evidence. The proof concerns sequential consistency. The experiments cover specific configurations and the weak-memory checks are bounded.
 
- The capacity theorem counts shared payload slots in a direct, issuer-only CAS interface. See paper/B2.pdf for the contract. The programs are research implementations using an exclusive static lease per worker. The artifact does not establish production suitability, end-to-end mechanized correctness, or a weak-memory progress theorem.
+The capacity theorem counts shared payload slots in a direct, issuer-only CAS interface. See paper/B2.pdf for the contract. The programs are research implementations using an exclusive static lease per worker. The artifact does not establish production suitability, end-to-end mechanized correctness, or a weak-memory progress theorem.
 
 ## Start here
 

@@ -748,9 +748,6 @@ Three concrete theoretical and verification gaps remain open:
 \item \emph{Unbounded weak-memory verification.} Replacing our bounded GenMC RC11 checks and static PTX audit with an unbounded mechanized correctness proof under the C++20/RC11 and PTX memory models is a natural next step.
 \end{enumerate}
 
-\paragraph{Artifact availability.}
-The reproducibility archive at \url{https://github.com/IliyaJz/B2} contains the Lean~4.15.0 formalization and axiom-audit logs, the finite-state allocation witness, GenMC RC11 drivers and verification traces, C++20 and CUDA implementations, PTX audit outputs, raw CPU and GPU measurement logs, and scripts to regenerate all reported summaries.
-
 \appendix
 \section{Detailed Proof of the Lower Bound}\label{app:lower}
 This appendix gives the complete inductive proof of the lower bound in Theorem~\ref{thMixed}, spelling out the formal stage invariant, the solo-extension justification, and the exact simultaneous pause count at every transition.
@@ -872,5 +869,8 @@ During the preparation of this work, the author used OpenAI Codex (GPT-6.3 Astra
 \bibitem{golovin25} P. Golovin, M. Kokologiannakis and V. Vafeiadis, RELINCHE: Automatically checking linearizability under relaxed memory consistency. \emph{Proc. ACM Program. Lang.} (POPL), 2025.
 \bibitem{jung25} J. Jung, S. Park, J. Lee, J. Yeon and J. Kang, Verifying general-purpose RCU for reclamation in relaxed memory separation logic. \emph{Proc. ACM Program. Lang.} (PLDI), 2025.
 \end{thebibliography}
+
+\section*{Code and data availability}
+The source code, partial Lean~4 proofs, GenMC verification traces, CPU and GPU measurements, and scripts for reproducing the reported summaries are available at \url{https://github.com/IliyaJz/B2}.
 
 \end{document}

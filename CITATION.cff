@@ -1,11 +1,10 @@
 cff-version: 1.2.0
-message: "Please cite this version when using the research artifact."
+message: "Please cite this repository and the commit you used."
 type: software
 title: "What Does a Paused Writer Cost? Exact Space Bounds for Direct CAS Publication — Research Artifact"
 authors:
   - family-names: Jafarizadeh
     given-names: Iliya
     affiliation: University of Tehran
-version: "1.0.0-rc.1"
 repository-code: "https://github.com/IliyaJz/B2"
 abstract: "Research artifact for exact payload-slot bounds in fixed-pool direct CAS publication. Includes the manuscript, partial Lean proofs, bounded memory-model checks, CPU and CUDA experiments, and archived measurements."
